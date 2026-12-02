@@ -1,0 +1,1635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MXgoto · 真实火箭设计与评分系统</title>
+<!-- 字体走 CDN：思源宋体/黑体 + JetBrains Mono。
+     技术妥协：比赛原型要求单文件双击即运行，故不打包字体；
+     国内网络若拉不到 Google Fonts，回退栈保证宋体/黑体观感不塌。 -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600&family=Noto+Sans+SC:wght@400;450;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ===== 设计变量：字号阶梯 / 行高 / 圆角 / 色板 全部收口在这里 ===== */
+:root{
+  --fs-1:12px; --fs-2:14px; --fs-3:16px; --fs-4:20px; --fs-5:24px; --fs-6:32px;
+  /* 辅助小字独立一档：13px / 400 / 中性灰 / 1.4 行高 / 正文字体 */
+  --fs-aux:13px; --aux:#667085; --lh-aux:1.4;
+  --lh-title:1.25; --lh-body:1.6;
+  --r-card:6px; --r-pop:14px; --r-ctl:6px;
+  --accent:#2563eb; --accent-deep:#1d4ed8; --accent-soft:#eff4ff;
+  --ink:#000; --ink-2:#6b7280; --ink-3:#9ca3af;
+  --line:#e5e7eb; --line-soft:#eef1f4; --bg:#f8fafc; --card:#ffffff;
+  --ok:#16a34a; --ok-soft:#f0fdf4; --bad:#dc2626; --bad-soft:#fef2f2;
+  --warn:#d97706; --warn-soft:#fffbeb; --flame:#f0653a;
+  --serif:"Noto Serif SC","Source Han Serif SC","Songti SC",SimSun,serif;
+  --sans:"Noto Sans SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  /* 疏密节奏：模块间 18，模块内段落 12，紧凑行 8 —— 不做全局统一间距 */
+  --gap-mod:18px; --gap-sec:12px; --gap-row:8px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{font-family:var(--sans);font-size:var(--fs-2);line-height:var(--lh-body);font-weight:400;background:var(--bg);color:var(--ink)}
+h1,h2,h3,h4{font-family:var(--serif);line-height:var(--lh-title);letter-spacing:-0.015em}
+h1,h2{font-weight:600}
+h3,h4{font-weight:500}
+h1{font-size:var(--fs-6)} h2{font-size:var(--fs-5)} h3{font-size:var(--fs-3)} h4{font-size:var(--fs-2)}
+/* 全局清除列表圆点：标记一律自定义 */
+ul,ol{list-style:none;padding-left:0;margin:0}
+button{font-family:inherit;font-size:var(--fs-2);font-weight:500;cursor:pointer;color:var(--ink)}
+code,pre{font-family:var(--mono);font-size:var(--fs-1);font-weight:400}
+code{background:var(--line-soft);border-radius:4px;padding:1px 5px;color:var(--ink-2)}
+.note{font-size:var(--fs-aux);color:var(--aux);font-weight:400;line-height:var(--lh-aux);font-family:var(--sans)}
+.dim2{color:var(--ink-2)}
+.hide{display:none!important}
+/* tooltip：12px #555、1.4 行高、素面底，只挂在可交互控件上 */
+[data-tip]{position:relative}
+[data-tip]:hover::before,[data-tip]:focus-visible::before{content:attr(data-tip);position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + 6px);background:var(--card);border:1px solid var(--line);color:#555;font-size:var(--fs-1);font-weight:400;line-height:1.4;font-family:var(--sans);padding:6px 9px;border-radius:6px;width:max-content;max-width:230px;white-space:normal;text-align:left;z-index:80;pointer-events:none}
+/* 靠右的开关：tooltip 右对齐，避免溢出视口 */
+.sys-row [data-tip]:hover::before,.sys-row [data-tip]:focus-visible::before{left:auto;right:0;transform:none}
+.real-item:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+/* ===== 顶栏 ===== */
+header{background:var(--card);border-bottom:1px solid var(--line);padding:0 22px;height:58px;display:flex;align-items:center;gap:26px;position:sticky;top:0;z-index:50}
+.logo{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.logo svg{width:30px;height:30px}
+.logo .lt{font-family:var(--serif);font-size:var(--fs-4);font-weight:600;letter-spacing:-0.015em;line-height:var(--lh-title)}
+nav{display:flex;gap:2px}
+nav a{position:relative;padding:8px 14px;text-decoration:none;color:var(--ink-2);font-size:var(--fs-2);white-space:nowrap;transition:color .12s}
+nav a::after{content:"";position:absolute;left:14px;right:14px;bottom:2px;height:2px;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .18s}
+nav a:hover{color:var(--ink)}
+nav a.active{color:var(--accent-deep);font-weight:500}
+nav a.active::after{transform:scaleX(1)}
+nav a .cnt{font-family:var(--mono);font-size:var(--fs-1);color:var(--ink-3);margin-left:4px}
+.head-right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.lv-badge{background:var(--accent-soft);color:var(--accent-deep);border:1px solid #dbe6ff;border-radius:3px;padding:3px 10px;font-size:var(--fs-1);font-weight:450;white-space:nowrap}
+.btn{background:var(--card);border:1px solid var(--line);border-radius:var(--r-ctl);padding:5px 12px;color:var(--ink-2);font-size:var(--fs-aux);white-space:nowrap;transition:border-color .12s,color .12s}
+.btn:hover{border-color:var(--accent);color:var(--accent-deep)}
+.btn-primary{background:var(--accent);border:1px solid var(--accent);color:#fff;border-radius:var(--r-ctl);padding:8px 18px;font-size:var(--fs-2);transition:background .12s}
+.btn-primary:hover{background:var(--accent-deep)}
+.btn-icon{width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:var(--fs-3);line-height:1}
+
+/* ===== 模块导航条已移除：栏数减少后铺满即见，无需跳转 pills ===== */
+main{max-width:1800px;margin:0 auto;padding:12px 22px 20px}
+
+/* ===== 卡片基元：细边框、6px、无阴影 ===== */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card)}
+.card>h3{display:flex;align-items:baseline;gap:8px}
+.mod-tag{font-size:var(--fs-1);color:var(--accent-deep);background:var(--accent-soft);border-radius:3px;padding:1px 7px;font-weight:450;letter-spacing:0.06em}
+.pad{padding:16px}
+
+/* ===== 工作区：每视图 2–3 栏铺满宽度，栏内不再嵌套纵向滚动 ===== */
+.workspace{display:flex;gap:var(--gap-mod);padding-bottom:10px;align-items:stretch}
+.module{padding:16px;min-width:0}
+#mod0{flex:1 1 0} #mod1{flex:1.3 1 0} #mod2{flex:1 1 0} #mod3{flex:1.5 1 0} #mod4{flex:1 1 0}
+.sec-title{font-size:var(--fs-2);font-weight:500;font-family:var(--serif);letter-spacing:-0.015em;margin-top:20px;padding-top:12px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+
+/* ===== 任务 / 档案 ===== */
+.mission-item{border:1px solid var(--line);border-radius:var(--r-card);padding:9px 11px;margin-top:var(--gap-row);cursor:pointer;transition:border-color .12s,background .12s}
+.mission-item:hover{border-color:var(--accent)}
+.mission-item.active{border-color:var(--accent);background:var(--accent-soft)}
+.mission-item .mname{font-weight:500;font-size:var(--fs-2)}
+.mission-item .mmeta{display:flex;justify-content:space-between;font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.stars{color:var(--accent);letter-spacing:1px}.stars .off{color:#d5dbe3}
+.ctl-row{margin-top:var(--gap-sec)}
+.ctl-row .lab{display:flex;justify-content:space-between;font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.ctl-row .lab b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:20px;-webkit-appearance:none;appearance:none;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;border-radius:50%;background:var(--accent);margin-top:-5px;cursor:pointer;transition:transform .12s}
+input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.15)}
+input[type=range]:disabled::-webkit-slider-thumb{background:#c6ced8;cursor:default;transform:none}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--line)}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-radius:50%;background:var(--accent)}
+select{width:100%;border:1px solid var(--line);border-radius:var(--r-ctl);padding:6px 8px;font-size:var(--fs-1);color:var(--ink);background:var(--card);font-family:inherit}
+.real-item{border:1px solid var(--line);border-radius:var(--r-card);padding:7px 9px;margin-top:var(--gap-row);display:flex;gap:10px;align-items:center;cursor:pointer;transition:border-color .12s,background .12s}
+.real-item:hover{border-color:var(--accent);background:var(--accent-soft)}
+.real-item .thumb{flex:0 0 30px;height:60px;display:flex;align-items:flex-end;justify-content:center}
+.real-item .thumb svg{height:60px;width:31px}
+.real-item .rn{font-weight:500;font-size:var(--fs-2)}
+/* 档案出处与备注默认收起，悬停/键盘聚焦时展开，避免列表被小字塞满 */
+.real-item .rmeta{display:grid;grid-template-rows:0fr;transition:grid-template-rows .18s}
+.real-item .rmeta>div{overflow:hidden;min-height:0}
+.real-item:hover .rmeta,.real-item:focus-within .rmeta{grid-template-rows:1fr}
+.real-item .rd{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.real-item .rf{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+
+/* ===== 构型 ===== */
+.seg{display:flex;background:var(--line-soft);border-radius:var(--r-ctl);padding:2px;margin-top:6px}
+.seg button{flex:1;border:none;background:none;padding:5px 0;border-radius:4px;font-size:var(--fs-1);color:var(--ink-2);transition:background .12s,color .12s}
+.seg button.active{background:var(--card);color:var(--accent-deep);font-weight:500}
+.stage-tabs{display:flex;gap:4px;margin-top:var(--gap-sec);flex-wrap:wrap}
+.stage-tabs button{border:1px solid var(--line);background:var(--card);border-radius:var(--r-ctl);padding:4px 11px;font-size:var(--fs-1);color:var(--ink-2)}
+.stage-tabs button.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-deep);font-weight:500}
+.prop-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:var(--gap-row)}
+.prop-btn{border:1px solid var(--line);background:var(--card);border-radius:var(--r-card);padding:7px 9px;text-align:left;transition:border-color .12s,background .12s}
+.prop-btn:hover{border-color:var(--accent)}
+.prop-btn .pn{font-weight:500;font-size:var(--fs-aux);display:flex;align-items:center;gap:6px}
+.prop-btn .pd{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.prop-btn .dot{width:8px;height:8px;border-radius:2px;display:inline-block}
+.dot-lh2{background:#2563eb}.dot-rp1{background:#d97706}.dot-ch4{background:#0d9488}.dot-solid{background:#6b7280}.dot-udma{background:#7c3aed}
+.prop-btn.active{border-color:var(--accent);background:var(--accent-soft)}
+
+/* ===== 分系统 ===== */
+.sys-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px dashed var(--line)}
+.sys-row .sn{font-size:var(--fs-2);font-weight:500}
+.sys-row .sd{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.switch{position:relative;width:38px;height:21px;background:#d5dbe3;border-radius:11px;border:none;transition:background .18s;flex:0 0 38px}
+.switch::after{content:"";position:absolute;top:2.5px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .18s}
+.switch.on{background:var(--accent)}
+.switch.on::after{left:19px}
+.risk-line{margin-top:var(--gap-sec);font-size:var(--fs-1);border-radius:var(--r-card);padding:7px 10px}
+.risk-line.bad{background:var(--bad-soft);color:var(--bad);border:1px solid #fecaca}
+.risk-line.ok{background:var(--ok-soft);color:var(--ok);border:1px solid #bbf7d0}
+
+/* ===== 预览 / 发射 ===== */
+.center-stage{display:flex;flex-direction:column;overflow:hidden}
+.telemetry{display:flex;gap:6px;flex-wrap:wrap;margin-top:var(--gap-row)}
+.tele-chip{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-ctl);padding:2px 9px;font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.tele-chip code{background:none;padding:0;color:var(--ink);font-weight:500}
+.rocket-field{flex:1;position:relative;display:flex;justify-content:center;align-items:flex-end;min-height:540px;padding-top:8px}
+#rocketWrap{will-change:transform}
+.pad-ground{position:absolute;bottom:0;left:0;right:0;height:8px;background:linear-gradient(#d8dee6,#c6ced8);border-radius:4px}
+.checklist{display:flex;justify-content:center;gap:6px;padding:6px 0 4px}
+.checklist span{font-size:var(--fs-1);font-weight:450;color:var(--aux);border:1px solid var(--line);border-radius:4px;padding:1px 10px;transition:color .24s,border-color .24s,background .24s}
+.checklist span.ok{color:var(--ok);border-color:#bbf7d0;background:var(--ok-soft)}
+.checklist span.ok::after{content:" ✓"}
+.launch-bar{display:flex;align-items:center;justify-content:center;gap:18px;padding:8px 0 4px}
+/* 全站唯一 primary 语义落在点火钮上：圆形只是形状，色彩仍走主色 */
+.launch-btn{width:88px;height:88px;border-radius:50%;border:none;background:var(--accent);color:#fff;font-size:var(--fs-3);font-weight:600;letter-spacing:2px;line-height:var(--lh-title);transition:background .12s}
+.launch-btn:hover{background:var(--accent-deep)}
+.launch-btn:disabled{background:#9ca3af;cursor:wait}
+.launch-motto{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.launch-motto b{display:block;font-size:var(--fs-2);color:var(--ink-2);font-weight:500}
+@keyframes flyUp{0%{transform:translateY(0)}12%{transform:translateY(2px)}100%{transform:translateY(-1100px)}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-2px)}80%{transform:translateX(2px)}}
+@keyframes arcFall{0%{transform:translate(0,0) rotate(0)}35%{transform:translate(24px,-260px) rotate(6deg)}60%{transform:translate(90px,-310px) rotate(28deg)}100%{transform:translate(240px,220px) rotate(80deg);opacity:.15}}
+.anim-success #rocketWrap{animation:flyUp 4s cubic-bezier(.45,.02,.85,.4) forwards}
+.anim-pad #rocketWrap{animation:shake .4s linear 6}
+.anim-sub #rocketWrap{animation:arcFall 4s ease-in forwards}
+.flame{opacity:0;transform-origin:top center}
+.anim-success .flame,.anim-sub .flame,.anim-pad .flame{opacity:1;animation:flick .09s infinite alternate}
+@keyframes flick{from{transform:scaleY(1)}to{transform:scaleY(.82) scaleX(1.06)}}
+.smoke{opacity:0}
+.anim-pad .smoke{opacity:.85;animation:puff 2.4s ease-out forwards}
+@keyframes puff{from{transform:translateY(0) scale(.6);opacity:.85}to{transform:translateY(-26px) scale(1.7);opacity:0}}
+
+/* ===== 评分 ===== */
+.score-head{display:flex;align-items:center;gap:14px;margin-top:var(--gap-row)}
+.score-num{font-size:var(--fs-6);font-weight:600;color:var(--accent-deep);font-variant-numeric:tabular-nums;line-height:var(--lh-title);font-family:var(--serif)}
+.grade{font-size:var(--fs-4);font-weight:600;border-radius:var(--r-ctl);padding:2px 13px;color:#fff;font-family:var(--serif)}
+.g-S{background:var(--ok)}.g-A{background:var(--accent)}.g-B{background:var(--warn)}.g-C{background:#ea580c}.g-D{background:var(--bad)}
+.dim-row{margin-top:10px}
+.dim-row .dl{display:flex;justify-content:space-between;font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.dim-row .dl b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+.dim-track{height:5px;background:var(--line-soft);border-radius:3px;margin-top:4px}
+.dim-fill{height:100%;width:0;border-radius:3px;background:var(--accent);transition:width .45s}
+.dim-fill.good{background:var(--ok)}.dim-fill.mid{background:var(--warn)}
+.dim-note{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux);margin-top:3px}
+.gauges{margin-top:14px;border-top:1px solid var(--line);padding-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.gauge{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-card);padding:7px 10px}
+.gauge .gl{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.gauge .gv{font-size:var(--fs-3);font-weight:600;font-variant-numeric:tabular-nums;line-height:var(--lh-title)}
+.gauge .gv small{font-size:var(--fs-aux);font-weight:400;color:var(--aux)}
+.gauge .gv.bad{color:var(--bad)}
+
+/* ===== 发射总结板块 ===== */
+.rep-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.rep-head .rh-l h1{margin-bottom:4px}
+.rep-verdict{font-size:var(--fs-1);font-weight:450;border-radius:3px;padding:4px 12px;border:1px solid}
+.v-ok{color:var(--ok);background:var(--ok-soft);border-color:#bbf7d0}
+.v-bad{color:var(--bad);background:var(--bad-soft);border-color:#fecaca}
+.v-warn{color:var(--warn);background:var(--warn-soft);border-color:#fde68a}
+.rep-actions{display:flex;gap:8px;align-items:center}
+.menu{position:relative}
+.menu-pop{position:absolute;right:0;top:34px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-pop);padding:6px;min-width:168px;z-index:60;display:none}
+.menu-pop.show{display:block}
+.menu-pop button{display:block;width:100%;text-align:left;border:none;background:none;padding:7px 10px;font-size:var(--fs-aux);font-weight:400;color:var(--ink-2);border-radius:var(--r-ctl)}
+.menu-pop button:hover{background:var(--accent-soft);color:var(--accent-deep)}
+/* 非对称主网格：时间线宽、指标窄 */
+.rep-grid{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:var(--gap-mod);align-items:start}
+/* 两列各自纵向排布：事故清单跟在讲评下面自然收住，不与右侧成本卡拉齐 */
+.rep-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+/* 宽列里把成本六项拆成两列，避免键值被拉得太开 */
+.rep-cost-grid{display:grid;grid-template-columns:1fr 1fr;column-gap:36px}
+.tl{margin-top:var(--gap-sec)}
+.tl-row{display:flex;gap:12px;padding:7px 0;border-bottom:1px dashed var(--line-soft);align-items:baseline}
+.tl-row:last-child{border-bottom:none}
+.tl-row code{flex:0 0 74px;background:none;padding:0;color:var(--ink-3)}
+.tl-mark{flex:0 0 8px;width:8px;height:8px;border-radius:2px;background:var(--accent);align-self:center}
+.tl-row.bad .tl-mark{background:var(--bad)}
+.tl-row.warn .tl-mark{background:var(--warn)}
+.tl-row.ok .tl-mark{background:var(--ok)}
+.tl-row .tl-t{font-size:var(--fs-2)}
+.tl-row.bad .tl-t{color:var(--bad);font-weight:500}
+.tl-row.warn .tl-t{color:var(--warn)}
+.tl-row .tl-d{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+/* 自定义列表标记：小方块，不用原生圆点；符号与文字留 9px 呼吸 */
+.mark-list li{position:relative;padding-left:16px;margin-top:7px;font-size:var(--fs-2);color:var(--ink)}
+.mark-list li::before{content:"";position:absolute;left:2px;top:8px;width:5px;height:5px;border-radius:1px;background:var(--accent)}
+.mark-list.bad li::before{background:var(--bad)}
+.mark-list.warn li::before{background:var(--warn)}
+.mark-list .fix{display:block;font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.kv-stack{margin-top:var(--gap-sec)}
+.kv{display:flex;justify-content:space-between;align-items:baseline;padding:8px 2px;border-bottom:1px dashed var(--line)}
+.kv:last-child{border-bottom:none}
+.kv .k{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.kv .v{font-size:var(--fs-3);font-weight:600;font-variant-numeric:tabular-nums;line-height:var(--lh-title)}
+.kv .v small{font-size:var(--fs-aux);font-weight:400;color:var(--aux)}
+.kv .v.bad{color:var(--bad)}
+.hist-strip{display:flex;gap:6px;flex-wrap:wrap;margin-top:var(--gap-sec)}
+.hist-chip{border:1px solid var(--line);background:var(--card);border-radius:var(--r-ctl);padding:4px 10px;font-size:var(--fs-aux);color:var(--ink-2);transition:border-color .12s}
+.hist-chip:hover{border-color:var(--accent)}
+.hist-chip.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-deep)}
+.hist-chip .hd{width:7px;height:7px;border-radius:2px;display:inline-block;margin-right:6px}
+.hd-ok{background:var(--ok)}.hd-bad{background:var(--bad)}.hd-warn{background:var(--warn)}
+.empty{border:1px dashed var(--line);border-radius:var(--r-card);background:var(--bg);padding:30px 26px;text-align:left}
+.empty .ei{font-size:var(--fs-5);line-height:var(--lh-title)}
+.empty h3{margin:8px 0 6px}
+.empty p{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux);max-width:520px;margin:0 0 14px}
+
+/* ===== 弹层 / 通知：14px 圆角 ===== */
+.overlay{position:fixed;inset:0;background:rgba(23,32,44,.45);display:none;align-items:center;justify-content:center;z-index:100;padding:20px}
+.overlay.show{display:flex}
+.pop-card{background:var(--card);border-radius:var(--r-pop);max-width:560px;width:100%;padding:26px;max-height:82vh;overflow:auto}
+.pop-card h2{margin-bottom:4px}
+.pop-card .rsub{color:var(--aux);font-size:var(--fs-aux);line-height:var(--lh-aux)}
+.pop-foot{display:flex;gap:9px;margin-top:18px;justify-content:flex-end}
+.tips{background:var(--accent-soft);border:1px solid #dbe6ff;border-radius:var(--r-card);padding:12px 14px;font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux);margin-top:12px}
+.tips b{font-weight:400;color:var(--ink-2)}
+.toast{position:fixed;top:70px;right:22px;background:var(--card);border:1px solid #dbe6ff;border-left:3px solid var(--accent);border-radius:var(--r-pop);padding:9px 15px;z-index:200;font-size:var(--fs-1);animation:toastIn .24s ease}
+@keyframes toastIn{from{transform:translateX(26px);opacity:0}to{transform:none;opacity:1}}
+.ach-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.ach-item{border:1px solid var(--line);border-radius:var(--r-card);padding:9px;display:flex;gap:9px;align-items:center}
+.ach-item.locked{opacity:.45;filter:grayscale(1)}
+.ach-item .ai{font-size:var(--fs-4)}
+.ach-item b{font-size:var(--fs-aux);display:block;font-weight:500}
+.ach-item span{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.arch-item{border:1px solid var(--line);border-radius:var(--r-card);padding:9px 11px;margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.arch-item .an{font-weight:500;font-size:var(--fs-2)}
+.arch-item .ad{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.badge-lit{font-size:var(--fs-1);background:var(--warn-soft);color:var(--warn);border-radius:3px;padding:1px 6px;margin-left:6px;font-weight:450}
+.xp-track{height:5px;background:var(--line-soft);border-radius:3px;margin-top:10px}
+.xp-fill{height:100%;width:0;background:var(--accent);border-radius:3px;transition:width .45s}
+
+/* ===== 沙盘 ===== */
+.sandbox-grid{display:flex;gap:var(--gap-mod);overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:10px;align-items:stretch}
+.sandbox-grid::-webkit-scrollbar{height:8px}
+.sandbox-grid::-webkit-scrollbar-thumb{background:#d5dbe3;border-radius:4px}
+.sandbox-grid>.card{flex:0 0 300px;scroll-snap-align:start;max-height:calc(100vh - 168px);overflow-y:auto}
+.sandbox-grid>.card::-webkit-scrollbar{width:6px}
+.sandbox-grid>.card::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+.prop-list-item{border:1px solid var(--line);border-radius:var(--r-card);padding:9px 11px;margin-top:var(--gap-row);cursor:pointer;transition:border-color .12s,background .12s}
+.prop-list-item:hover{border-color:var(--accent)}
+.prop-list-item.active{border-color:var(--accent);background:var(--accent-soft)}
+.prop-list-item .pn{font-weight:500;font-size:var(--fs-2)}
+.prop-list-item .pf{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.prop-list-item .pt{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux);margin-top:2px}
+.chart-card{padding:16px;flex-basis:640px!important}
+.chart-svg{width:100%;display:block}
+.rep-hist{margin-top:var(--gap-mod)}
+#radarBox,#repRadar{margin-left:auto}
+.slider-row{display:flex;align-items:center;gap:12px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-card);padding:6px 14px;margin-top:var(--gap-row)}
+.slider-row .sl{font-size:var(--fs-aux);color:var(--aux);white-space:nowrap}
+.slider-row b{font-size:var(--fs-2);font-weight:500;font-variant-numeric:tabular-nums;min-width:42px;text-align:right}
+.metric-card{border:1px solid var(--line);border-radius:var(--r-card);padding:10px 14px;margin-top:9px;display:flex;align-items:center;gap:12px}
+.metric-card .mi{width:34px;height:34px;border-radius:var(--r-card);background:var(--accent-soft);display:flex;align-items:center;justify-content:center;font-size:var(--fs-3)}
+.metric-card .mv{font-size:var(--fs-4);font-weight:600;color:var(--accent-deep);font-variant-numeric:tabular-nums;line-height:var(--lh-title)}
+.metric-card .mv small{font-size:var(--fs-aux);color:var(--aux);font-weight:400}
+.metric-card .ml{font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.cond-card{margin-top:12px;font-size:var(--fs-aux);color:var(--aux);line-height:var(--lh-aux)}
+.cond-card .cr{display:flex;justify-content:space-between;padding:5px 2px;border-bottom:1px dashed var(--line)}
+.cond-card .cr b{font-weight:500;color:var(--ink)}
+.recovery-card{flex-basis:340px!important;padding:16px;display:flex;flex-direction:column;align-items:stretch;gap:10px}
+.rec-row{display:flex;align-items:center;gap:11px;margin-top:8px}
+.rec-row .rl{width:64px;font-size:var(--fs-aux);color:var(--aux);text-align:right}
+.rec-row .bar-track{flex:1;height:7px;background:var(--line-soft);border-radius:4px;overflow:hidden}
+.rec-row .bar-fill{height:100%;width:0;background:var(--accent);border-radius:4px;transition:width .45s}
+.rec-row .bar-fill.warm{background:var(--warn)}
+.rec-row .rv{width:112px;font-size:var(--fs-aux);font-variant-numeric:tabular-nums;color:var(--aux)}
+footer{max-width:1800px;margin:0 auto;padding:0 22px 20px;display:flex;justify-content:space-between;gap:12px;color:var(--aux);font-size:var(--fs-aux);line-height:var(--lh-aux);flex-wrap:wrap}
+
+/* ===== 响应式：窄屏折叠为两列，不硬塞多列 ===== */
+@media (max-width:960px){
+  .workspace{display:grid;grid-template-columns:1fr 1fr}
+  #mod3{grid-column:1/-1}
+  .sandbox-grid{display:grid;grid-template-columns:1fr 1fr;overflow:visible}
+  .sandbox-grid>.card{flex-basis:auto!important;max-height:none}
+  .chart-card{grid-column:1/-1}
+  .rep-grid{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  header{gap:12px;padding:0 12px}
+  main{padding:10px 12px 16px}
+  .workspace,.sandbox-grid{grid-template-columns:1fr 1fr}
+  .prop-grid,.ach-grid,.gauges{grid-template-columns:1fr 1fr}
+  .head-right .btn{padding:5px 8px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 40 40"><polygon points="20,1 36.45,10.5 36.45,29.5 20,39 3.55,29.5 3.55,10.5" fill="#111111"/><text x="20" y="25" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff" font-family="Noto Sans SC, sans-serif" letter-spacing="0.5">MX</text></svg>
+    <div><span class="lt">MXgoto</span></div>
+  </div>
+  <nav>
+    <a href="#game" id="navGame">设计台</a>
+    <a href="#preview" id="navPreview">发射台</a>
+    <a href="#sandbox" id="navSandbox">对比沙盘</a>
+    <a href="#report" id="navReport">发射总结<span class="cnt" id="repCnt"></span></a>
+  </nav>
+  <div class="head-right">
+    <span class="lv-badge" id="lvBadge"></span>
+    <button class="btn" id="btnArchive">我的设计</button>
+    <button class="btn" id="btnAch">成就</button>
+    <button class="btn" id="btnAbout">数据说明</button>
+  </div>
+</header>
+
+<main>
+<!-- ===== 视图：设计台 ===== -->
+<section id="view-game">
+  <div class="workspace" id="workspace">
+
+    <div class="card module" id="mod0">
+      <h3>任务指标 <span class="mod-tag">总体</span></h3>
+      <div id="missionList"></div>
+      <div class="ctl-row">
+        <div class="lab"><span>有效载荷</span><b><span id="payVal"></span> t</b></div>
+        <input type="range" id="paySlider" min="100" max="50000" step="100">
+      </div>
+      <div class="sec-title">真实火箭档案<span class="note">公开资料近似值 · 加载后可任意改</span></div>
+      <div id="realList"></div>
+    </div>
+
+    <div class="card module" id="mod1">
+      <h3>构型设计 <span class="mod-tag">总体+结构+推进</span></h3>
+      <div class="ctl-row"><div class="lab"><span>芯级级数</span></div>
+        <div class="seg" id="segStages"><button data-v="1">单级</button><button data-v="2">两级</button><button data-v="3">三级</button></div>
+      </div>
+      <div class="ctl-row"><div class="lab"><span>捆绑助推器</span></div>
+        <div class="seg" id="segBoosters"><button data-v="0">无</button><button data-v="2">2 枚</button><button data-v="4">4 枚</button></div>
+      </div>
+      <div class="stage-tabs" id="stageTabs"></div>
+      <div class="prop-grid" id="propGrid"></div>
+      <div class="ctl-row">
+        <div class="lab"><span>发动机型号</span></div>
+        <select id="engSelect"></select>
+        <div class="note" id="engInfo"></div>
+      </div>
+      <div class="ctl-row">
+        <div class="lab"><span>发动机数量（每枚）</span><b id="nEngVal"></b></div>
+        <input type="range" id="nEngSlider" min="1" max="33" step="1">
+      </div>
+      <div class="ctl-row">
+        <div class="lab"><span>推进剂加注量（每枚）</span><b><span id="mpVal"></span> t</b></div>
+        <input type="range" id="mpSlider" min="0" max="100" step="0.5">
+      </div>
+      <div class="ctl-row">
+        <div class="lab"><span>氧燃比 O/F</span><b id="ofVal"></b></div>
+        <input type="range" id="ofSlider" step="0.05">
+        <div class="note" id="ofHint"></div>
+      </div>
+      <div class="ctl-row">
+        <div class="lab"><span>结构系数 ε（干重/推进剂）</span><b id="epsVal"></b></div>
+        <input type="range" id="epsSlider" min="0.04" max="0.20" step="0.005">
+        <div class="note" id="epsHint"></div>
+      </div>
+    </div>
+
+    <div class="card module" id="mod2">
+      <h3>分系统配置 <span class="mod-tag">GNC+保障</span></h3>
+      <div class="note">每个系统都增加质量与成本——真实工程没有免费的保险</div>
+      <div class="sys-row"><div><div class="sn">一级回收复用</div><div class="sd">预留 15% 推进剂返场着陆</div></div><button class="switch" id="swRecover" data-tip="开着：一级留 15% 推进剂返场，运力缩水但能复用；再入与着陆事故只损失一级" aria-label="一级回收复用"></button></div>
+      <div class="sys-row"><div><div class="sn">栅格舵 + 着陆腿</div><div class="sd">+0.4 t · ¥400万 · 回收必需</div></div><button class="switch" id="swFins" data-tip="回收时控制再入姿态与着陆；缺席则着陆腿/栅格舵故障直接摔一级" aria-label="栅格舵与着陆腿"></button></div>
+      <div class="ctl-row"><div class="lab"><span>级间分离方案</span></div>
+        <div class="seg" id="segSep"><button data-v="cold">冷分离（稳妥）</button><button data-v="hot">热分离（省质量）</button></div>
+        <div class="note">冷分离先分离后点火，安全稳妥；热分离省推进剂但需防热设计</div>
+      </div>
+      <div class="sys-row"><div><div class="sn">制导冗余（IMU+北斗）</div><div class="sd">+0.2 t · ¥300万</div></div><button class="switch" id="swGuide" data-tip="IMU 单点故障时由备份通道接管；缺席则制导漂移即任务失败" aria-label="制导冗余"></button></div>
+      <div class="sec-title">保障分系统</div>
+      <div class="sys-row"><div><div class="sn">遥测 & 外测</div><div class="sd">+0.3 t · ¥200万</div></div><button class="switch" id="swTele" data-tip="地面跟踪与安控依据；链路中断又无遥测时只能自毁或放任失控" aria-label="遥测与外测"></button></div>
+      <div class="sys-row"><div><div class="sn">冗余电源供配电</div><div class="sd">+0.4 t · ¥300万</div></div><button class="switch" id="swPower" data-tip="主电源掉电时备份母线接管；缺席则航电伺服断电失控" aria-label="冗余电源"></button></div>
+      <div class="sys-row"><div><div class="sn">热防护系统</div><div class="sd">+0.8 t · ¥500万 · 回收必需</div></div><button class="switch" id="swThermal" data-tip="回收再入与热分离级间的防热底牌；缺席时这两类事故致命" aria-label="热防护"></button></div>
+      <div class="sys-row"><div><div class="sn">安全自毁系统</div><div class="sd">+0.2 t · ¥150万</div></div><button class="switch" id="swFts" data-tip="故障时受控自毁，避免残骸落人口区；不提升成功率但守住底线" aria-label="安全自毁"></button></div>
+      <div class="sys-row"><div><div class="sn">分离机构冗余</div><div class="sd">+0.3 t · ¥250万</div></div><button class="switch" id="swSepRed" data-tip="爆炸螺栓+分离弹簧双通道；缺席时级间/助推/整流罩分离失败即致命" aria-label="分离机构冗余"></button></div>
+      <div class="note" id="sysSummary"></div>
+      <div class="risk-line" id="riskLine"></div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ===== 视图：发射台（模块04/05，与设计台并行） ===== -->
+<section id="view-preview" class="hide">
+  <div class="workspace">
+    <div class="card module center-stage" id="mod3">
+      <h3>火箭预览 <span class="mod-tag" id="liveryName">自定义构型</span></h3>
+      <div class="telemetry">
+        <div class="tele-chip">T+ <code id="teleT">0.0</code> s</div>
+        <div class="tele-chip">高度 <code id="teleH">0.0</code> km</div>
+        <div class="tele-chip">速度 <code id="teleV">0.00</code> km/s</div>
+        <div class="tele-chip">全箭 <code id="teleM">0</code> t</div>
+      </div>
+      <div class="note" id="geomNote"></div>
+      <div class="rocket-field" id="stageCard">
+        <div id="rocketWrap"></div>
+        <div class="pad-ground"></div>
+      </div>
+      <div class="checklist" id="checklist"><span>燃料</span><span>电气</span><span>航电</span><span>结构</span></div>
+      <div class="launch-bar">
+        <button class="launch-btn" id="btnLaunch" data-tip="按当前构型点火：先四项检查，再倒计时；事故按概率掷骰，冗余在场则接管">点火<br>发射</button>
+        <div class="launch-motto"><b>失败也是一种数据</b>Failure is also data.</div>
+      </div>
+    </div>
+
+    <div class="card module" id="mod4">
+      <h3>五维评分 <span class="mod-tag">评审系统</span></h3>
+      <div class="score-head">
+        <div class="score-num" id="scoreNum">0</div>
+        <div class="grade g-D" id="gradeBadge">D</div>
+        <div id="radarBox"></div>
+      </div>
+      <div id="dimList"></div>
+      <div class="gauges">
+        <div class="gauge"><div class="gl">起飞推重比</div><div class="gv" id="gTW"></div></div>
+        <div class="gauge"><div class="gl">总 Δv</div><div class="gv" id="gDV"></div></div>
+        <div class="gauge"><div class="gl">单位载荷成本</div><div class="gv" id="gCpk"></div></div>
+        <div class="gauge"><div class="gl">载荷占比</div><div class="gv" id="gFrac"></div></div>
+      </div>
+      <div class="note" id="scoreFoot"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 视图：对比沙盘 ===== -->
+<section id="view-sandbox" class="hide">
+  <div class="sandbox-grid">
+    <div class="card pad">
+      <h3>推进剂组合</h3>
+      <div class="note">点击查看性能随氧燃比的变化 · 单价按公斤计</div>
+      <div id="propList"></div>
+    </div>
+    <div class="card chart-card">
+      <h3>性能曲线</h3>
+      <div class="note" id="chartSub"></div>
+      <div id="chartBox"></div>
+      <div class="slider-row">
+        <span class="sl">氧燃比 O/F</span>
+        <input type="range" id="sbSlider" step="0.05">
+        <b id="sbOfVal"></b>
+      </div>
+    </div>
+    <div class="card pad">
+      <h3>性能数据</h3>
+      <div class="note">当前工况下的关键指标</div>
+      <div class="metric-card"><div class="mi">🎯</div><div><div class="ml">真空比冲</div><div class="mv" id="mIsp"></div></div></div>
+      <div class="metric-card"><div class="mi">🌡</div><div><div class="ml">燃烧温度</div><div class="mv" id="mTc"></div></div></div>
+      <div class="metric-card"><div class="mi">⚛️</div><div><div class="ml">排气摩尔质量</div><div class="mv" id="mM"></div></div></div>
+      <div class="cond-card">
+        <div class="cr"><span>燃烧室压力</span><b>10.0 MPa</b></div>
+        <div class="cr"><span>真空出口压力</span><b>5 kPa</b></div>
+        <div class="cr"><span>海平面比冲</span><b id="mIspSl"></b></div>
+        <div class="cr"><span>组合体密度</span><b id="mRho"></b></div>
+        <div class="cr"><span>密度比冲（相对）</span><b id="mRhoIsp"></b></div>
+      </div>
+    </div>
+    <div class="card recovery-card">
+      <div>
+        <h3>回收模式</h3>
+        <div class="note">当前构型的入轨运力对比（Δv 需求 9.4 km/s）</div>
+      </div>
+      <div>
+        <div class="rec-row"><span class="rl">一次性</span><div class="bar-track"><div class="bar-fill" id="recBar1"></div></div><span class="rv" id="recVal1"></span></div>
+        <div class="rec-row"><span class="rl">回收复用</span><div class="bar-track"><div class="bar-fill warm" id="recBar2"></div></div><span class="rv" id="recVal2"></span></div>
+      </div>
+      <div class="note" id="recNote"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 视图：发射总结（取代旧结算弹窗） ===== -->
+<section id="view-report" class="hide">
+  <div id="repEmpty" class="empty hide">
+    <div class="ei">🛰️</div>
+    <h3>复盘席还空着</h3>
+    <p>还没飞过呢。去设计台把火箭总装好、点一次火，飞行时间线、事故复盘和每公斤成本都会记在这一页，对照着慢慢改。</p>
+    <button class="btn-primary" id="repGoDesign">去设计台总装</button>
+  </div>
+  <div id="repBody" class="hide">
+    <div class="rep-head">
+      <div class="rh-l">
+        <h1 id="repTitle">发射总结</h1>
+        <div class="note" id="repMeta"></div>
+      </div>
+      <div class="rep-actions">
+        <span class="rep-verdict" id="repVerdict"></span>
+        <button class="btn" id="repRelaunch">再发射一次</button>
+        <button class="btn-primary" id="repBack">返回设计台改进</button>
+        <div class="menu">
+          <button class="btn btn-icon" id="repMenuBtn" aria-label="更多操作">⋯</button>
+          <div class="menu-pop" id="repMenu">
+            <button id="repExport">导出本次简报（Markdown）</button>
+            <button id="repClear">清空发射历史</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="rep-grid">
+      <div class="rep-col">
+        <div class="card pad">
+          <h3>飞行时间线 <span class="mod-tag">含事故复盘</span></h3>
+          <div class="tl" id="repTimeline"></div>
+          <div class="sec-title" id="repReviewTitle">设计讲评</div>
+          <ul class="mark-list" id="repReview"></ul>
+        </div>
+        <div class="card pad">
+          <h3>当前构型无法应对的事故 <span class="mod-tag" id="repRiskCnt"></span></h3>
+          <div class="note">对照分系统开关与构型参数逐条核出；补齐对策后，同型事故在下次飞行中会被冗余接管而非致命。</div>
+          <ul class="mark-list bad" id="repUncovered"></ul>
+        </div>
+        <div class="card pad">
+          <h3>成本拆解 <span class="mod-tag">按公斤计</span></h3>
+          <div class="kv-stack rep-cost-grid" id="repCost"></div>
+        </div>
+      </div>
+      <div class="rep-col">
+        <div class="card pad">
+          <h3>关键指标</h3>
+          <div class="kv-stack" id="repKv"></div>
+          <div class="sec-title">五维评分</div>
+          <div class="score-head">
+            <div class="score-num" id="repScore"></div>
+            <div class="grade" id="repGrade"></div>
+            <div id="repRadar"></div>
+          </div>
+          <div id="repDims"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card pad rep-hist">
+      <h3>发射历史</h3>
+      <div class="note">点击任一次飞行可回看该次复盘（保留最近 8 次，存于本机浏览器）</div>
+      <div class="hist-strip" id="repHist"></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <span>以科学之力，抵达更远的星辰</span>
+  <span>推进剂：Cantera 计算 · 发动机与火箭：公开资料近似值 · 教学演示模型</span>
+</footer>
+
+<!-- ===== 我的设计弹层 ===== -->
+<div class="overlay" id="archOverlay">
+  <div class="pop-card">
+    <h2>我的设计</h2>
+    <div class="rsub">成功发射的设计自动存档（保存在本机浏览器）</div>
+    <div id="archList"></div>
+    <div class="pop-foot"><button class="btn-primary" id="archClose">关闭</button></div>
+  </div>
+</div>
+
+<!-- ===== 成就弹层 ===== -->
+<div class="overlay" id="achOverlay">
+  <div class="pop-card">
+    <h2>成就系统</h2>
+    <div class="rsub" id="achSub"></div>
+    <div class="xp-track"><div class="xp-fill" id="xpFill"></div></div>
+    <div class="ach-grid" id="achGrid"></div>
+    <div class="pop-foot"><button class="btn-primary" id="achClose">关闭</button></div>
+  </div>
+</div>
+
+<!-- ===== 数据说明弹层 ===== -->
+<div class="overlay" id="aboutOverlay">
+  <div class="pop-card">
+    <h2>数据来源与模型说明</h2>
+    <div class="rsub" id="aboutMethod"></div>
+    <div class="tips"><b>简化假设（如实列出）</b><ul class="mark-list" id="aboutCaveats"></ul></div>
+    <div class="rsub" id="aboutFlight"></div>
+    <div class="pop-foot"><button class="btn-primary" id="aboutClose">知道了</button></div>
+  </div>
+</div>
+
+<script>
+/* ===== 数据（Cantera 计算结果内联，占位符由构建脚本注入） ===== */
+const DATA = {"meta": {"title": "推进剂实验室 · 推进剂性能数据", "method": "Cantera HP 平衡 + 分步 SP 平衡膨胀（与 CEA 平衡膨胀同思路）", "chamber_pressure_MPa": 10.0, "exit_pressure_vac_kPa": 5.0, "caveats": ["反应物按气态进料，未计低温液体汽化焓，Tc 与比冲略偏高", "真空工况取出口压力 5 kPa，非无限膨胀上限", "RP-1 以正十二烷近似；机理不含固相碳与凝聚相水，极富燃区性能略偏高", "固体与偏二甲肼/四氧化二氮为文献典型值"]}, "propellants": [{"id": "lh2_lox", "name": "液氢 / 液氧", "formula": "LH2 / LOX", "source": "cantera_HP_equilibrium", "mechanism": "gri30.yaml", "fuel_species": "H2", "chamber_pressure_MPa": 10.0, "inlet_T_K": 200.0, "rho_fuel": 71.0, "rho_ox": 1141.0, "of_peak": 4.75, "points": [{"of": 2.0, "Tc": 1994.0, "M": 6.048, "gamma": 1.2742, "isp_sl": 403.39, "isp_vac": 446.89, "rho_bulk": 189.4, "rho_isp": 84652.0}, {"of": 2.25, "Tc": 2167.8, "M": 6.551, "gamma": 1.2627, "isp_sl": 407.3, "isp_vac": 452.27, "rho_bulk": 202.4, "rho_isp": 91544.0}, {"of": 2.5, "Tc": 2331.8, "M": 7.052, "gamma": 1.2529, "isp_sl": 410.19, "isp_vac": 456.6, "rho_bulk": 215.0, "rho_isp": 98190.0}, {"of": 2.75, "Tc": 2486.0, "M": 7.552, "gamma": 1.2444, "isp_sl": 412.27, "isp_vac": 460.09, "rho_bulk": 227.3, "rho_isp": 104599.0}, {"of": 3.0, "Tc": 2630.1, "M": 8.048, "gamma": 1.2371, "isp_sl": 413.71, "isp_vac": 462.89, "rho_bulk": 239.3, "rho_isp": 110780.0}, {"of": 3.25, "Tc": 2763.9, "M": 8.54, "gamma": 1.2307, "isp_sl": 414.6, "isp_vac": 465.12, "rho_bulk": 251.0, "rho_isp": 116742.0}, {"of": 3.5, "Tc": 2887.2, "M": 9.025, "gamma": 1.2252, "isp_sl": 415.05, "isp_vac": 466.88, "rho_bulk": 262.4, "rho_isp": 122490.0}, {"of": 3.75, "Tc": 3000.3, "M": 9.504, "gamma": 1.2203, "isp_sl": 415.12, "isp_vac": 468.22, "rho_bulk": 273.4, "rho_isp": 128031.0}, {"of": 4.0, "Tc": 3103.3, "M": 9.975, "gamma": 1.216, "isp_sl": 414.87, "isp_vac": 469.2, "rho_bulk": 284.2, "rho_isp": 133370.0}, {"of": 4.25, "Tc": 3196.5, "M": 10.437, "gamma": 1.2121, "isp_sl": 414.33, "isp_vac": 469.87, "rho_bulk": 294.8, "rho_isp": 138511.0}, {"of": 4.5, "Tc": 3280.5, "M": 10.89, "gamma": 1.2088, "isp_sl": 413.54, "isp_vac": 470.25, "rho_bulk": 305.1, "rho_isp": 143461.0}, {"of": 4.75, "Tc": 3355.5, "M": 11.333, "gamma": 1.2057, "isp_sl": 412.53, "isp_vac": 470.38, "rho_bulk": 315.1, "rho_isp": 148223.0}, {"of": 5.0, "Tc": 3422.1, "M": 11.766, "gamma": 1.2031, "isp_sl": 411.31, "isp_vac": 470.28, "rho_bulk": 324.9, "rho_isp": 152800.0}, {"of": 5.25, "Tc": 3480.5, "M": 12.187, "gamma": 1.2007, "isp_sl": 409.91, "isp_vac": 469.98, "rho_bulk": 334.5, "rho_isp": 157198.0}, {"of": 5.5, "Tc": 3531.3, "M": 12.597, "gamma": 1.1986, "isp_sl": 408.33, "isp_vac": 469.48, "rho_bulk": 343.8, "rho_isp": 161418.0}, {"of": 5.75, "Tc": 3574.6, "M": 12.995, "gamma": 1.1968, "isp_sl": 406.57, "isp_vac": 468.79, "rho_bulk": 353.0, "rho_isp": 165464.0}, {"of": 6.0, "Tc": 3611.0, "M": 13.381, "gamma": 1.1953, "isp_sl": 404.64, "isp_vac": 467.92, "rho_bulk": 361.9, "rho_isp": 169335.0}, {"of": 6.25, "Tc": 3640.8, "M": 13.754, "gamma": 1.194, "isp_sl": 402.53, "isp_vac": 466.88, "rho_bulk": 370.6, "rho_isp": 173034.0}, {"of": 6.5, "Tc": 3664.6, "M": 14.114, "gamma": 1.1929, "isp_sl": 400.24, "isp_vac": 465.67, "rho_bulk": 379.1, "rho_isp": 176557.0}, {"of": 6.75, "Tc": 3682.9, "M": 14.461, "gamma": 1.192, "isp_sl": 397.76, "isp_vac": 464.27, "rho_bulk": 387.5, "rho_isp": 179902.0}, {"of": 7.0, "Tc": 3696.2, "M": 14.796, "gamma": 1.1913, "isp_sl": 395.06, "isp_vac": 462.68, "rho_bulk": 395.7, "rho_isp": 183062.0}, {"of": 7.25, "Tc": 3705.1, "M": 15.118, "gamma": 1.1908, "isp_sl": 392.13, "isp_vac": 460.85, "rho_bulk": 403.6, "rho_isp": 186022.0}, {"of": 7.5, "Tc": 3710.1, "M": 15.429, "gamma": 1.1904, "isp_sl": 388.97, "isp_vac": 458.74, "rho_bulk": 411.5, "rho_isp": 188757.0}, {"of": 7.75, "Tc": 3711.8, "M": 15.727, "gamma": 1.1901, "isp_sl": 385.62, "isp_vac": 456.2, "rho_bulk": 419.1, "rho_isp": 191205.0}, {"of": 8.0, "Tc": 3710.6, "M": 16.015, "gamma": 1.1899, "isp_sl": 382.16, "isp_vac": 452.61, "rho_bulk": 426.6, "rho_isp": 193093.0}]}, {"id": "ch4_lox", "name": "甲烷 / 液氧", "formula": "CH4 / LOX", "source": "cantera_HP_equilibrium", "mechanism": "gri30.yaml", "fuel_species": "CH4", "chamber_pressure_MPa": 10.0, "inlet_T_K": 200.0, "rho_fuel": 423.0, "rho_ox": 1141.0, "of_peak": 3.625, "points": [{"of": 2.0, "Tc": 2708.3, "M": 16.008, "gamma": 1.2384, "isp_sl": 299.82, "isp_vac": 342.29, "rho_bulk": 728.7, "rho_isp": 249425.0}, {"of": 2.125, "Tc": 2884.1, "M": 16.642, "gamma": 1.2307, "isp_sl": 305.75, "isp_vac": 348.49, "rho_bulk": 739.4, "rho_isp": 257668.0}, {"of": 2.25, "Tc": 3041.1, "M": 17.257, "gamma": 1.2242, "isp_sl": 310.78, "isp_vac": 354.31, "rho_bulk": 749.5, "rho_isp": 265565.0}, {"of": 2.375, "Tc": 3178.7, "M": 17.849, "gamma": 1.2186, "isp_sl": 315.01, "isp_vac": 359.66, "rho_bulk": 759.2, "rho_isp": 273049.0}, {"of": 2.5, "Tc": 3296.7, "M": 18.413, "gamma": 1.2138, "isp_sl": 318.52, "isp_vac": 364.44, "rho_bulk": 768.4, "rho_isp": 280021.0}, {"of": 2.625, "Tc": 3395.2, "M": 18.947, "gamma": 1.2099, "isp_sl": 321.39, "isp_vac": 368.61, "rho_bulk": 777.1, "rho_isp": 286454.0}, {"of": 2.75, "Tc": 3474.8, "M": 19.448, "gamma": 1.2066, "isp_sl": 323.65, "isp_vac": 372.23, "rho_bulk": 785.5, "rho_isp": 292371.0}, {"of": 2.875, "Tc": 3537.1, "M": 19.916, "gamma": 1.2039, "isp_sl": 325.34, "isp_vac": 375.31, "rho_bulk": 793.4, "rho_isp": 297790.0}, {"of": 3.0, "Tc": 3584.1, "M": 20.349, "gamma": 1.2017, "isp_sl": 326.48, "isp_vac": 377.91, "rho_bulk": 801.1, "rho_isp": 302727.0}, {"of": 3.125, "Tc": 3618.3, "M": 20.752, "gamma": 1.2001, "isp_sl": 327.06, "isp_vac": 380.01, "rho_bulk": 808.4, "rho_isp": 307190.0}, {"of": 3.25, "Tc": 3642.2, "M": 21.126, "gamma": 1.1987, "isp_sl": 327.11, "isp_vac": 381.65, "rho_bulk": 815.4, "rho_isp": 311181.0}, {"of": 3.375, "Tc": 3658.1, "M": 21.476, "gamma": 1.1977, "isp_sl": 326.62, "isp_vac": 382.81, "rho_bulk": 822.1, "rho_isp": 314695.0}, {"of": 3.5, "Tc": 3667.7, "M": 21.804, "gamma": 1.1969, "isp_sl": 325.63, "isp_vac": 383.49, "rho_bulk": 828.5, "rho_isp": 317718.0}, {"of": 3.625, "Tc": 3672.5, "M": 22.113, "gamma": 1.1963, "isp_sl": 324.22, "isp_vac": 383.65, "rho_bulk": 834.7, "rho_isp": 320219.0}, {"of": 3.75, "Tc": 3673.5, "M": 22.405, "gamma": 1.1958, "isp_sl": 322.54, "isp_vac": 383.22, "rho_bulk": 840.6, "rho_isp": 322142.0}, {"of": 3.875, "Tc": 3671.6, "M": 22.682, "gamma": 1.1955, "isp_sl": 320.69, "isp_vac": 382.09, "rho_bulk": 846.3, "rho_isp": 323370.0}, {"of": 4.0, "Tc": 3667.4, "M": 22.945, "gamma": 1.1952, "isp_sl": 318.76, "isp_vac": 380.09, "rho_bulk": 851.8, "rho_isp": 323773.0}, {"of": 4.125, "Tc": 3661.3, "M": 23.196, "gamma": 1.1951, "isp_sl": 316.8, "isp_vac": 377.61, "rho_bulk": 857.1, "rho_isp": 323661.0}, {"of": 4.25, "Tc": 3653.9, "M": 23.436, "gamma": 1.1949, "isp_sl": 314.83, "isp_vac": 374.97, "rho_bulk": 862.2, "rho_isp": 323314.0}, {"of": 4.375, "Tc": 3645.2, "M": 23.666, "gamma": 1.1949, "isp_sl": 312.87, "isp_vac": 372.28, "rho_bulk": 867.2, "rho_isp": 322821.0}, {"of": 4.5, "Tc": 3635.6, "M": 23.886, "gamma": 1.1949, "isp_sl": 310.92, "isp_vac": 369.56, "rho_bulk": 871.9, "rho_isp": 322226.0}, {"of": 4.625, "Tc": 3625.3, "M": 24.097, "gamma": 1.1949, "isp_sl": 309.0, "isp_vac": 366.86, "rho_bulk": 876.5, "rho_isp": 321552.0}, {"of": 4.75, "Tc": 3614.3, "M": 24.3, "gamma": 1.195, "isp_sl": 307.11, "isp_vac": 364.17, "rho_bulk": 880.9, "rho_isp": 320814.0}, {"of": 4.875, "Tc": 3602.7, "M": 24.496, "gamma": 1.195, "isp_sl": 305.24, "isp_vac": 361.51, "rho_bulk": 885.2, "rho_isp": 320025.0}, {"of": 5.0, "Tc": 3590.7, "M": 24.683, "gamma": 1.1952, "isp_sl": 303.4, "isp_vac": 358.89, "rho_bulk": 889.4, "rho_isp": 319192.0}]}, {"id": "rp1_lox", "name": "煤油 / 液氧", "formula": "RP-1 (nC12H26) / LOX", "source": "cantera_HP_equilibrium", "mechanism": "gri30 物种集 + nC12H26（热力学数据取自 nDodecane_Reitz）", "fuel_species": "c12h26", "chamber_pressure_MPa": 10.0, "inlet_T_K": 300.0, "rho_fuel": 810.0, "rho_ox": 1141.0, "of_peak": 3.0, "points": [{"of": 1.5, "Tc": 2565.5, "M": 17.015, "gamma": 1.266, "isp_sl": 278.3, "isp_vac": 319.09, "rho_bulk": 980.7, "rho_isp": 312934.0}, {"of": 1.6, "Tc": 2774.2, "M": 17.671, "gamma": 1.2561, "isp_sl": 285.96, "isp_vac": 326.22, "rho_bulk": 986.0, "rho_isp": 321659.0}, {"of": 1.7, "Tc": 2962.0, "M": 18.309, "gamma": 1.2475, "isp_sl": 292.75, "isp_vac": 333.03, "rho_bulk": 991.0, "rho_isp": 330035.0}, {"of": 1.8, "Tc": 3128.6, "M": 18.924, "gamma": 1.2402, "isp_sl": 298.54, "isp_vac": 339.47, "rho_bulk": 995.7, "rho_isp": 338002.0}, {"of": 1.9, "Tc": 3273.6, "M": 19.512, "gamma": 1.2339, "isp_sl": 303.46, "isp_vac": 345.47, "rho_bulk": 1000.1, "rho_isp": 345500.0}, {"of": 2.0, "Tc": 3397.2, "M": 20.07, "gamma": 1.2286, "isp_sl": 307.59, "isp_vac": 350.94, "rho_bulk": 1004.2, "rho_isp": 352423.0}, {"of": 2.1, "Tc": 3499.8, "M": 20.595, "gamma": 1.2241, "isp_sl": 311.03, "isp_vac": 355.78, "rho_bulk": 1008.1, "rho_isp": 358663.0}, {"of": 2.2, "Tc": 3582.5, "M": 21.085, "gamma": 1.2203, "isp_sl": 313.81, "isp_vac": 359.99, "rho_bulk": 1011.8, "rho_isp": 364237.0}, {"of": 2.3, "Tc": 3647.2, "M": 21.54, "gamma": 1.2172, "isp_sl": 315.99, "isp_vac": 363.64, "rho_bulk": 1015.3, "rho_isp": 369192.0}, {"of": 2.4, "Tc": 3696.4, "M": 21.961, "gamma": 1.2146, "isp_sl": 317.59, "isp_vac": 366.75, "rho_bulk": 1018.6, "rho_isp": 373563.0}, {"of": 2.5, "Tc": 3732.8, "M": 22.351, "gamma": 1.2125, "isp_sl": 318.63, "isp_vac": 369.36, "rho_bulk": 1021.7, "rho_isp": 377377.0}, {"of": 2.6, "Tc": 3759.0, "M": 22.713, "gamma": 1.2108, "isp_sl": 319.12, "isp_vac": 371.48, "rho_bulk": 1024.7, "rho_isp": 380652.0}, {"of": 2.7, "Tc": 3777.3, "M": 23.051, "gamma": 1.2094, "isp_sl": 319.1, "isp_vac": 373.13, "rho_bulk": 1027.5, "rho_isp": 383398.0}, {"of": 2.8, "Tc": 3789.4, "M": 23.368, "gamma": 1.2083, "isp_sl": 318.61, "isp_vac": 374.31, "rho_bulk": 1030.2, "rho_isp": 385621.0}, {"of": 2.9, "Tc": 3796.8, "M": 23.666, "gamma": 1.2073, "isp_sl": 317.73, "isp_vac": 375.02, "rho_bulk": 1032.8, "rho_isp": 387318.0}, {"of": 3.0, "Tc": 3800.4, "M": 23.948, "gamma": 1.2065, "isp_sl": 316.56, "isp_vac": 375.26, "rho_bulk": 1035.2, "rho_isp": 388480.0}, {"of": 3.1, "Tc": 3801.0, "M": 24.215, "gamma": 1.2058, "isp_sl": 315.21, "isp_vac": 374.99, "rho_bulk": 1037.6, "rho_isp": 389088.0}, {"of": 3.2, "Tc": 3799.4, "M": 24.469, "gamma": 1.2052, "isp_sl": 313.75, "isp_vac": 374.22, "rho_bulk": 1039.8, "rho_isp": 389120.0}, {"of": 3.3, "Tc": 3795.9, "M": 24.711, "gamma": 1.2047, "isp_sl": 312.24, "isp_vac": 372.95, "rho_bulk": 1042.0, "rho_isp": 388601.0}, {"of": 3.4, "Tc": 3790.9, "M": 24.943, "gamma": 1.2042, "isp_sl": 310.7, "isp_vac": 371.33, "rho_bulk": 1044.0, "rho_isp": 387684.0}, {"of": 3.5, "Tc": 3784.7, "M": 25.164, "gamma": 1.2039, "isp_sl": 309.15, "isp_vac": 369.54, "rho_bulk": 1046.0, "rho_isp": 386543.0}, {"of": 3.6, "Tc": 3777.5, "M": 25.376, "gamma": 1.2036, "isp_sl": 307.61, "isp_vac": 367.66, "rho_bulk": 1047.9, "rho_isp": 385272.0}, {"of": 3.7, "Tc": 3769.5, "M": 25.58, "gamma": 1.2033, "isp_sl": 306.07, "isp_vac": 365.73, "rho_bulk": 1049.7, "rho_isp": 383917.0}, {"of": 3.8, "Tc": 3760.9, "M": 25.776, "gamma": 1.2031, "isp_sl": 304.56, "isp_vac": 363.78, "rho_bulk": 1051.5, "rho_isp": 382504.0}, {"of": 3.9, "Tc": 3751.6, "M": 25.964, "gamma": 1.2029, "isp_sl": 303.06, "isp_vac": 361.81, "rho_bulk": 1053.2, "rho_isp": 381046.0}, {"of": 4.0, "Tc": 3741.9, "M": 26.145, "gamma": 1.2027, "isp_sl": 301.58, "isp_vac": 359.84, "rho_bulk": 1054.8, "rho_isp": 379553.0}]}, {"id": "udmh_nto", "name": "偏二甲肼 / 四氧化二氮", "formula": "UDMH / N2O4", "source": "literature", "of_typical": 2.6, "Tc_typical": 3400.0, "M_typical": 22.5, "isp_sl_typical": 285.0, "isp_vac_typical": 320.0, "rho_fuel": 791.0, "rho_ox": 1443.0, "note": "自燃推进剂，典型真空比冲约 310–325 s（如质子号、长征二/三/四系列）"}, {"id": "solid_apcp", "name": "固体推进剂 (APCP)", "formula": "AP / Al / HTPB", "source": "literature", "of_typical": null, "Tc_typical": 3300.0, "M_typical": 26.0, "isp_sl_typical": 242.0, "isp_vac_typical": 268.0, "rho_fuel": 1800.0, "rho_ox": null, "note": "高氯酸铵/铝/HTPB 复合固体推进剂，典型真空比冲约 265–270 s（如航天飞机 SRB）"}]};
+
+/* ===== 常量 ===== */
+const G0 = 9.80665;
+/* cost 单位：万元/吨；界面一律换算成 ¥/kg 展示（3 万/吨 = 30 ¥/kg） */
+const PROPS = {
+  lh2:  {name:"氢氧",   desc:"高比冲·贵",   eps:0.12, cost:3},
+  rp1:  {name:"煤油",   desc:"高推力·成熟", eps:0.07, cost:1.5},
+  ch4:  {name:"甲烷",   desc:"可回收·新星", eps:0.09, cost:2},
+  solid:{name:"固体",   desc:"简单·暴力",   eps:0.08, cost:1, lit:true},
+  udma: {name:"常温肼类",desc:"自燃·有毒",  eps:0.06, cost:2.5, lit:true},
+};
+const ENGINES = {
+  merlin:      {name:"Merlin 1D（SpaceX）", prop:"rp1", sl:845,  vac:914,  price:300},
+  merlinVac:   {name:"Merlin Vac（SpaceX）",prop:"rp1", sl:700,  vac:981,  price:350},
+  yf100:       {name:"YF-100（中国）",      prop:"rp1", sl:1200, vac:1340, price:400},
+  f1:          {name:"F-1（土星五号）",     prop:"rp1", sl:6770, vac:7770, price:2000},
+  rd107:       {name:"RD-107（联盟助推）",  prop:"rp1", sl:840,  vac:1020, price:350},
+  rd108:       {name:"RD-108（联盟芯级）",  prop:"rp1", sl:800,  vac:920,  price:380},
+  rd0110:      {name:"RD-0110（联盟三级）", prop:"rp1", sl:200,  vac:298,  price:200},
+  rutherford:  {name:"Rutherford（电子号）",prop:"rp1", sl:25,   vac:26,   price:30},
+  rutherfordVac:{name:"Rutherford Vac",     prop:"rp1", sl:20,   vac:26,   price:35},
+  raptor:      {name:"Raptor 2（星舰）",    prop:"ch4", sl:2300, vac:2550, price:700},
+  raptorVac:   {name:"Raptor Vac（星舰）",  prop:"ch4", sl:2000, vac:3500, price:800},
+  rs25:        {name:"RS-25（航天飞机）",   prop:"lh2", sl:1860, vac:2279, price:3000},
+  yf77:        {name:"YF-77（长五芯级）",   prop:"lh2", sl:510,  vac:700,  price:800},
+  yf75d:       {name:"YF-75D（长五二级）",  prop:"lh2", sl:60,   vac:88,   price:300},
+  j2:          {name:"J-2（土星五号）",     prop:"lh2", sl:780,  vac:1033, price:1500},
+  rl10:        {name:"RL10（半人马座）",    prop:"lh2", sl:67,   vac:110,  price:400},
+  yf20b:       {name:"YF-20B（长二F）",     prop:"udma",sl:740,  vac:820,  price:250},
+  yf24:        {name:"YF-24B（长二F二级）", prop:"udma",sl:600,  vac:800,  price:250},
+  srb:         {name:"SRB 级固体（航天飞机）",prop:"solid",sl:12500,vac:13700,price:1500},
+  gem63:       {name:"GEM-63 级固体",       prop:"solid",sl:1700, vac:1900, price:300},
+};
+const MISSIONS = {
+  leo: {name:"近地轨道 LEO", dv:9400,  payload:10000, refCost:4500,  stars:2},
+  moon:{name:"月球转移轨道", dv:12500, payload:5000,  refCost:9000,  stars:3},
+  mars:{name:"火星转移轨道", dv:13100, payload:3000,  refCost:14000, stars:4},
+};
+const SYSDEF = {
+  fins:   {m:0.4, c:400},
+  guideRed:{m:0.2, c:300},
+  telemetry:{m:0.3, c:200},
+  power:  {m:0.4, c:300},
+  thermal:{m:0.8, c:500},
+  fts:    {m:0.2, c:150},
+  sepRed: {m:0.3, c:250},
+};
+const DEFAULT_LIVERY = {body:"#FFFFFF", stripe:"#2563eb", mark:"MX", diam:3.7, conical:false, tower:false, legs:false, name:"自定义构型"};
+/* 真实火箭档案：公开资料近似值（NASA / 国家航天局 / Wikipedia） */
+const REAL_ROCKETS = [
+  {name:"猎鹰九号", org:"美国 · SpaceX · 2010–今", note:"一级回收复用开先河", mission:"leo", payload:12000,
+   nStages:2, nBoosters:0,
+   stages:[{prop:"rp1",mp:400000,of:2.6,eps:0.055,eng:"merlin",nEng:9},{prop:"rp1",mp:107000,of:2.6,eps:0.042,eng:"merlinVac",nEng:1}],
+   sys:{recover:true,fins:true},
+   livery:{body:"#FFFFFF",stripe:"#1F2937",mark:"FALCON 9",diam:3.7,legs:true,name:"猎鹰九号"}},
+  {name:"猎鹰重型", org:"美国 · SpaceX · 2018–今", note:"27 台发动机齐点火", mission:"leo", payload:30000,
+   nStages:2, nBoosters:2,
+   stages:[{prop:"rp1",mp:400000,of:2.6,eps:0.055,eng:"merlin",nEng:9},{prop:"rp1",mp:107000,of:2.6,eps:0.042,eng:"merlinVac",nEng:1}],
+   bst:{prop:"rp1",mp:400000,of:2.6,eps:0.055,eng:"merlin",nEng:9},
+   sys:{recover:true,fins:true},
+   livery:{body:"#FFFFFF",stripe:"#1F2937",mark:"FALCON HEAVY",diam:3.7,legs:true,name:"猎鹰重型"}},
+  {name:"星舰", org:"美国 · SpaceX · 试飞中", note:"不锈钢 · 完全复用 · 甲烷", mission:"leo", payload:50000,
+   nStages:2, nBoosters:0,
+   stages:[{prop:"ch4",mp:3400000,of:3.6,eps:0.06,eng:"raptor",nEng:33},{prop:"ch4",mp:1200000,of:3.6,eps:0.085,eng:"raptorVac",nEng:3}],
+   sys:{recover:true,fins:true},
+   livery:{body:"#D7DDE4",stripe:"#8B94A3",mark:"STARSHIP",diam:9,legs:true,name:"星舰"}},
+  {name:"土星五号", org:"美国 · NASA · 1967–1973", note:"把人类送上月球的三级巨箭", mission:"moon", payload:45000,
+   nStages:3, nBoosters:0,
+   stages:[{prop:"rp1",mp:2150000,of:2.6,eps:0.06,eng:"f1",nEng:5},{prop:"lh2",mp:440000,of:5.0,eps:0.082,eng:"j2",nEng:5},{prop:"lh2",mp:108000,of:5.0,eps:0.10,eng:"j2",nEng:1}],
+   sys:{recover:false,fins:false},
+   livery:{body:"#FFFFFF",stripe:"#1F2937",mark:"SATURN V",diam:10,tower:true,name:"土星五号"}},
+  {name:"长征五号", org:"中国 · CNSA · 2016–今", note:"冰箭：氢氧芯级+煤油助推", mission:"leo", payload:25000,
+   nStages:2, nBoosters:4,
+   stages:[{prop:"lh2",mp:165300,of:5.0,eps:0.13,eng:"yf77",nEng:2},{prop:"lh2",mp:29100,of:5.0,eps:0.12,eng:"yf75d",nEng:2}],
+   bst:{prop:"rp1",mp:143000,of:2.6,eps:0.084,eng:"yf100",nEng:2},
+   sys:{recover:false,fins:false},
+   livery:{body:"#FFFFFF",stripe:"#2B7FC4",mark:"CZ-5",diam:5,name:"长征五号"}},
+  {name:"长征二号F", org:"中国 · 载人航天 · 1999–今", note:"神箭：载人专属逃逸塔", mission:"leo", payload:8500,
+   nStages:2, nBoosters:4,
+   stages:[{prop:"udma",mp:186000,of:2.6,eps:0.06,eng:"yf20b",nEng:4},{prop:"udma",mp:85000,of:2.6,eps:0.055,eng:"yf24",nEng:1}],
+   bst:{prop:"udma",mp:41000,of:2.6,eps:0.075,eng:"yf20b",nEng:1},
+   sys:{recover:false,fins:false},
+   livery:{body:"#FFFFFF",stripe:"#D6453D",mark:"CZ-2F",diam:3.35,tower:true,name:"长征二号F"}},
+  {name:"联盟号", org:"苏联/俄罗斯 · 1966–今", note:"锥形助推 · 发射次数之王", mission:"leo", payload:7000,
+   nStages:2, nBoosters:4,
+   stages:[{prop:"rp1",mp:95400,of:2.6,eps:0.07,eng:"rd108",nEng:1},{prop:"rp1",mp:22000,of:2.6,eps:0.107,eng:"rd0110",nEng:1}],
+   bst:{prop:"rp1",mp:39200,of:2.6,eps:0.096,eng:"rd107",nEng:1},
+   sys:{recover:false,fins:false},
+   livery:{body:"#E8ECEF",stripe:"#D97A1F",mark:"SOYUZ",diam:2.7,conical:true,name:"联盟号"}},
+  {name:"电子号", org:"新西兰/美国 · Rocket Lab · 2017–今", note:"3D打印发动机 · 小型运载", mission:"leo", payload:300,
+   nStages:2, nBoosters:0,
+   stages:[{prop:"rp1",mp:9300,of:2.6,eps:0.10,eng:"rutherford",nEng:9},{prop:"rp1",mp:2100,of:2.6,eps:0.10,eng:"rutherfordVac",nEng:1}],
+   sys:{recover:false,fins:false},
+   livery:{body:"#2B3440",stripe:"#1F2937",mark:"ELECTRON",diam:1.2,name:"电子号"}},
+];
+const ACHS = [
+  {id:"first_fail",    icon:"💨", name:"失败也是一种数据", desc:"完成第一次失败的发射"},
+  {id:"first_success", icon:"🛰️", name:"首次入轨",        desc:"第一次把载荷送达目标轨道"},
+  {id:"recover",       icon:"♻️", name:"回收大师",        desc:"开着回收复用完成任务且一级回来"},
+  {id:"save",          icon:"🛟", name:"冗余救生",        desc:"险情被冗余接管后仍成功入轨"},
+  {id:"moon",          icon:"🌙", name:"月球快递",        desc:"完成月球任务"},
+  {id:"mars",          icon:"🔴", name:"火星先驱",        desc:"完成火星任务"},
+  {id:"all_h2",        icon:"💧", name:"氢氧信徒",        desc:"芯级全氢氧并成功入轨"},
+  {id:"frugal",        icon:"💰", name:"节俭总师",        desc:"成本不超过参考成本 60% 完成任务"},
+  {id:"ten",           icon:"🚩", name:"十次发射",        desc:"累计发射 10 次"},
+  {id:"gold",          icon:"🥇", name:"金牌总师",        desc:"以 ≥90 分的设计成功入轨"},
+  {id:"three",         icon:"🎼", name:"三级交响曲",      desc:"三级构型成功入轨"},
+  {id:"booster",       icon:"🧷", name:"捆绑大师",        desc:"带助推器构型成功入轨"},
+];
+/* ===== 事故目录 =====
+   每条事故绑定一个"对策"：分系统开关或构型条件。
+   对策在场 → 事故发生但被接管（时间线记险情）；对策缺席 → 致命。
+   概率为教学量级（真实型号可靠性远高于此），目的是让冗余选择有可感知的代价。 */
+const INCIDENTS = [
+  {id:"eng_out", name:"发动机提前熄火", t:[30,120], p:0.05,
+   cover:s=> s.stages[0].nEng>=5 || (s.nBoosters>0 && s.bst.nEng>=5),
+   cons:"剩余推力不足以维持弹道，火箭坠毁", fix:"一级（或助推）≥5 台发动机，单发熄火可被其余发动机补偿"},
+  {id:"sep", name:"级间/助推分离失败", t:[140,200], p:0.04,
+   cover:s=> s.sys.sepRed, cons:"死重带着飞，末速被拖垮或姿态失控", fix:"打开分离机构冗余（爆炸螺栓+分离弹簧双通道）"},
+  {id:"fairing", name:"整流罩卡死未分离", t:[200,240], p:0.03,
+   cover:s=> s.sys.sepRed, cons:"额外死重吃掉上面级余量", fix:"打开分离机构冗余"},
+  {id:"guide", name:"制导漂移 / IMU 单点故障", t:[60,300], p:0.04,
+   cover:s=> s.sys.guideRed, cons:"姿态与关机点失准，入轨精度崩溃", fix:"打开制导冗余（IMU+北斗）"},
+  {id:"tele", name:"遥测链路中断", t:[40,400], p:0.03,
+   cover:s=> s.sys.telemetry, cons:"地面失去跟踪，靶场安全要求自毁或放任失控", fix:"打开遥测 & 外测"},
+  {id:"power", name:"主电源掉电", t:[20,500], p:0.03,
+   cover:s=> s.sys.power, cons:"航电与伺服断电，火箭失控", fix:"打开冗余电源供配电"},
+  {id:"hotsep", name:"热分离燃气烧蚀级间", t:[150,190], p:0.05,
+   cover:s=> s.sys.thermal, cons:"级间段结构被烧穿，分离时解体", fix:"热分离必须配热防护系统，或改冷分离"},
+  {id:"wind", name:"高空风切变超出设计载荷", t:[60,90], p:0.05,
+   cover:(s,g)=> g.ratio<=22 && s.stages[0].eps>=PROPS[s.stages[0].prop].eps-0.03,
+   cons:"弯矩超过箭体承载，最大 Q 附近解体", fix:"长细比控制在 22 以内，一级结构系数不要低于工程参考值太多"},
+  {id:"reentry", name:"再入热防护失效", t:[420,520], p:0.08, recover:true,
+   cover:s=> s.sys.thermal, cons:"一级再入烧毁（载荷已入轨则任务仍算成功）", fix:"打开热防护系统"},
+  {id:"legs", name:"着陆腿 / 栅格舵故障", t:[500,560], p:0.06, recover:true,
+   cover:s=> s.sys.fins, cons:"一级着陆坠毁，复用落空", fix:"打开栅格舵 + 着陆腿"},
+];
+
+/* ===== 状态 ===== */
+const state = {
+  mission:"leo", payload:10000,
+  nStages:2, nBoosters:0, stageTab:0,
+  stages:[
+    {prop:"rp1", mp:180000, of:2.6, eps:0.07, eng:"merlin", nEng:5},
+    {prop:"lh2", mp:40000,  of:5.0, eps:0.12, eng:"rs25",   nEng:1},
+    {prop:"lh2", mp:20000,  of:5.0, eps:0.10, eng:"rl10",   nEng:1},
+  ],
+  bst:{prop:"rp1", mp:100000, of:2.6, eps:0.08, eng:"yf100", nEng:2},
+  sys:{recover:false, fins:false, sepMode:"cold", guideRed:true, telemetry:true, power:true, thermal:true, fts:true, sepRed:true},
+  livery:{...DEFAULT_LIVERY},
+  sbProp:"lh2_lox", sbOf:4.75, animating:false, reportIdx:0,
+};
+/* 历史兼容：v2 存档迁移到 v3（保留 XP/成就/设计档案），避免老玩家进度清零 */
+let meta = {xp:0, launches:0, ach:{}, archive:[], history:[]};
+try{
+  const s3 = localStorage.getItem("rdb_meta_v3");
+  if(s3) meta = {...meta, ...JSON.parse(s3)};
+  else{
+    const s2 = localStorage.getItem("rdb_meta_v2");
+    if(s2){ const old = JSON.parse(s2); meta = {...meta, xp:old.xp||0, launches:old.launches||0, ach:old.ach||{}, archive:old.archive||[]}; }
+  }
+}catch(e){}
+function saveMeta(){ try{ localStorage.setItem("rdb_meta_v3", JSON.stringify(meta)); }catch(e){} }
+const LV_TITLES = ["航天新秀","助理工程师","工程师","高级工程师","总设计师"];
+function level(){ return Math.min(5, 1+Math.floor(meta.xp/300)); }
+const $ = id => document.getElementById(id);
+const fmt = (n,d=1) => Number(n).toFixed(d);
+const idMap = {lh2:"lh2_lox", rp1:"rp1_lox", ch4:"ch4_lox", solid:"solid_apcp", udma:"udmh_nto"};
+
+/* ===== 数据访问 ===== */
+function computed(id){ return DATA.propellants.find(p=>p.id===id); }
+function propRange(id){
+  const c = computed(id);
+  if(!c || c.source==="literature") return null;
+  return [c.points[0].of, c.points[c.points.length-1].of];
+}
+function interp(id, of){
+  const c = computed(id);
+  if(!c || c.source==="literature"){
+    const l = c || DATA.propellants.find(p=>p.id==="solid_apcp");
+    const rho = l.id==="solid_apcp"?1800:1220;
+    return {Tc:l.Tc_typical, M:l.M_typical, isp_sl:l.isp_sl_typical, isp_vac:l.isp_vac_typical, rho_bulk:rho, rho_isp:rho*l.isp_vac_typical};
+  }
+  const pts = c.points;
+  of = Math.min(Math.max(of, pts[0].of), pts[pts.length-1].of);
+  let i = 0;
+  while(i < pts.length-2 && pts[i+1].of < of) i++;
+  const a = pts[i], b = pts[i+1], t = (of-a.of)/(b.of-a.of);
+  const mix = k => a[k]+(b[k]-a[k])*t;
+  return {Tc:mix("Tc"), M:mix("M"), isp_sl:mix("isp_sl"), isp_vac:mix("isp_vac"), rho_bulk:mix("rho_bulk"), rho_isp:mix("rho_isp")};
+}
+function systemsMass(){ let m=0; for(const k in SYSDEF) if(state.sys[k]) m+=SYSDEF[k].m; return m; }
+function systemsCost(){ let c=0; for(const k in SYSDEF) if(state.sys[k]) c+=SYSDEF[k].c; return c; }
+
+/* ===== 数值仿真 =====
+   dt=0.5s 是精度与耗时的折中：再小对 Δv 影响 <0.1%，再大则燃尽时刻误差可见。
+   前 160s 用海平面参数、之后真空参数，是对大气衰减的分段近似（非连续气压模型）。 */
+function stageDyn(st, count, atmo){
+  const d = interp(idMap[st.prop], st.of);
+  const e = ENGINES[st.eng];
+  const thrust = count*st.nEng*(atmo?e.sl:e.vac)*1000;
+  const ve = (atmo?d.isp_sl:d.isp_vac)*G0;
+  return {thrust, ve, mdot:thrust/ve};
+}
+function simulate(over={}){
+  const m = MISSIONS[over.mission||state.mission];
+  const payload = over.payload!==undefined?over.payload:state.payload;
+  const recover = over.recover!==undefined?over.recover:state.sys.recover;
+  const nS = state.nStages, nB = state.nBoosters;
+  const entries = [];
+  if(nB>0) entries.push({st:state.bst, count:nB, booster:true});
+  for(let i=0;i<nS;i++) entries.push({st:state.stages[i], count:1, idx:i});
+  let propCost=0, engCost=0, propMass=0;
+  entries.forEach(en=>{
+    en.mp = en.st.mp*en.count;
+    en.dry = en.st.eps*en.st.mp*en.count;
+    en.left = en.mp;
+    en.reserve = (en.idx===0 && recover)? en.mp*0.15 : 0;
+    en.left -= en.reserve;
+    propCost += en.mp/1000*PROPS[en.st.prop].cost;
+    engCost += en.count*en.st.nEng*ENGINES[en.st.eng].price;
+    propMass += en.mp;
+  });
+  // 分系统质量随火箭规模缩放（小型火箭航电以公斤计）
+  const sysCost = systemsCost();
+  const sysM = systemsMass()*1000*Math.min(1,Math.max(0.02,propMass/300000));
+  const m0 = entries.reduce((s,en)=>s+en.mp+en.dry,0)+payload+sysM;
+  const cost = propCost+engCost+sysCost;
+  let mass=m0, dv=0, t=0;
+  const dt=0.5;
+  let active = entries.filter(en=>en.booster||en.idx===0);
+  let nextIdx=1, guard=0;
+  const events=[{t:0, label:"点火起飞", kind:"ok"}];
+  const tw0 = active.reduce((s,en)=>s+stageDyn(en.st,en.count,true).thrust,0)/(m0*G0);
+  while(active.length && guard++<8000){
+    const atmo = t<160;
+    let thrust=0, mdot=0, step=dt;
+    active.forEach(en=>{ en.dyn=stageDyn(en.st,en.count,atmo); thrust+=en.dyn.thrust; mdot+=en.dyn.mdot; step=Math.min(step, en.left/en.dyn.mdot); });
+    if(step<=1e-6) step=1e-6;
+    dv += thrust/mass*step;
+    mass -= mdot*step; t += step;
+    active.forEach(en=>en.left-=en.dyn.mdot*step);
+    const done = active.filter(en=>en.left<=1);
+    if(done.length){
+      done.forEach(en=>{
+        mass -= en.dry+en.reserve;
+        events.push({t, label: en.booster?"助推器燃尽 · 分离":`第${en.idx+1}级关机 · 级间分离`, kind:"normal"});
+      });
+      active = active.filter(en=>en.left>1);
+      if(!active.some(en=>!en.booster) && nextIdx<nS){
+        active.push(entries.find(en=>en.idx===nextIdx));
+        events.push({t, label:`第${nextIdx+1}级点火`, kind:"ok"});
+        nextIdx++;
+      }
+    }
+  }
+  let fail=null;
+  if(tw0<1.0) fail="pad";
+  else if(tw0<1.15) fail="slow";
+  else if(dv<m.dv) fail="sub";
+  return {tw:tw0, dv, need:m.dv, m0, cost, propCost, engCost, sysCost, refCost:m.refCost,
+    payload, propMass, sysM, fail, recover, burnTime:t, entries, events,
+    costPerKg: payload>0? cost*10000/payload : 0};
+}
+function maxPayload(recover){
+  let lo=0, hi=80000;
+  const okAt = p => !simulate({mission:"leo", payload:p, recover}).fail;
+  if(!okAt(0)) return 0;
+  for(let i=0;i<32;i++){ const mid=(lo+hi)/2; if(okAt(mid)) lo=mid; else hi=mid; }
+  return lo;
+}
+/* ===== 事故判定 ===== */
+function rocketGeom(){
+  let H = 8;
+  const list=[];
+  if(state.nBoosters>0) list.push(state.bst);
+  for(let i=0;i<state.nStages;i++) list.push(state.stages[i]);
+  list.forEach(st=>{ H += 2+8*Math.log10(st.mp/1000+1); });
+  const D = state.livery.diam||3.7;
+  return {H, D, ratio:H/D};
+}
+function applicableIncidents(){
+  const g = rocketGeom();
+  return INCIDENTS.filter(inc=>{
+    if(inc.recover) return state.sys.recover;
+    if(inc.id==="hotsep") return state.sys.sepMode==="hot";
+    return true;
+  }).map(inc=>({...inc, covered: inc.id==="wind"? inc.cover(state,g): inc.cover(state)}));
+}
+function uncoveredList(){ return applicableIncidents().filter(i=>!i.covered); }
+function rollIncidents(){
+  const list = applicableIncidents();
+  const out = [];
+  list.forEach(inc=>{
+    if(Math.random() >= inc.p) return;
+    const t = inc.t[0] + Math.random()*(inc.t[1]-inc.t[0]);
+    out.push({id:inc.id, name:inc.name, t, covered:inc.covered, cons:inc.cons, fix:inc.fix, recover:!!inc.recover,
+      status: inc.covered? "resolved" : (inc.recover? "recoverLost":"fatal")});
+  });
+  out.sort((a,b)=>a.t-b.t);
+  return out;
+}
+/* ===== 五维评分 ===== */
+function scoreDesign(sim){
+  const dims=[];
+  const st0 = state.stages[0];
+  const dvS = sim.dv>=sim.need?8:8*Math.max(0,sim.dv/sim.need);
+  const twS = 4*Math.max(0,1-Math.abs(sim.tw-1.5)/0.9);
+  const frac = sim.payload/sim.m0;
+  const fracS = 4*Math.min(1,frac/0.04);
+  const econS = 4*Math.min(1,sim.refCost/Math.max(sim.cost,1));
+  dims.push({name:"总体设计", score:dvS+twS+fracS+econS,
+    note: dvS<8?`Δv 缺口 ${fmt((sim.need-sim.dv)/1000,2)} km/s`: econS<2.5?`成本 ¥${fmt(sim.cost,0)}万 偏高（参考 ¥${sim.refCost}万）`: twS<2?`推重比 ${fmt(sim.tw,2)} 偏离最佳区间 1.3–1.8`:"指标、质量与成本分配均衡"});
+  const list=[]; if(state.nBoosters>0) list.push(state.bst);
+  for(let i=0;i<state.nStages;i++) list.push(state.stages[i]);
+  const epsS = 10*list.reduce((s,st)=>s+Math.max(0,1-Math.abs(st.eps-PROPS[st.prop].eps)/0.05),0)/list.length;
+  const g = rocketGeom();
+  const slendS = (g.ratio>=8&&g.ratio<=22)?5:5*Math.max(0,1-Math.min(Math.abs(g.ratio-8),Math.abs(g.ratio-22))/10);
+  const stageS = state.nStages>=2?5:2;
+  dims.push({name:"箭体结构", score:epsS+slendS+stageS,
+    note: epsS<7?"结构系数偏离该推进剂的工程合理值（贮箱不是越轻越可信）": slendS<5?`长细比 ${fmt(g.ratio,1)} 超出 8–22 合理区间`:"结构系数与长细比在工程合理区间"});
+  const veAvg = sim.propMass>0? sim.entries.reduce((s,en)=>s+en.mp*(interp(idMap[en.st.prop],en.st.of).isp_sl+interp(idMap[en.st.prop],en.st.of).isp_vac)/2,0)/sim.propMass : 0;
+  const ispS = 8*Math.min(1,veAvg/450);
+  const powS = sim.tw>=1.15?6:6*Math.max(0,sim.tw/1.15);
+  const upper = state.stages[state.nStages-1];
+  const denseFirst = ["rp1","solid","udma","ch4"].includes(st0.prop);
+  const synS = denseFirst&&upper.prop==="lh2"?6: denseFirst&&upper.prop==="ch4"?4.5: st0.prop==="lh2"?2.5:3.5;
+  dims.push({name:"推进系统", score:ispS+powS+synS,
+    note: powS<6?"起飞推力不足：加发动机或减重": synS<4?"搭配欠佳：一级宜用高密度推进剂，上面级宜用高比冲氢氧":"高密度一级 + 高比冲上面级，搭配合理"});
+  const sepS = state.sys.sepMode==="hot"?6:5.5;
+  const finS = sim.recover?(state.sys.fins?7:0):(state.sys.fins?4:7);
+  const guiS = state.sys.guideRed?7:2;
+  dims.push({name:"GNC 与回收", score:sepS+finS+guiS,
+    note: sim.recover&&!state.sys.fins?"回收必须配栅格舵+着陆腿，否则一级无法返回": !state.sys.guideRed?"制导无冗余：单点故障即任务失败": state.sys.sepMode==="hot"?"热分离省质量，注意级间防热":"冷分离稳妥，制导冗余齐备"});
+  let supS=0; const missing=[];
+  [["telemetry","遥测"],["power","冗余电源"],["thermal","热防护"],["fts","安全自毁"],["sepRed","分离冗余"]].forEach(([k,n])=>{
+    if(state.sys[k]) supS+=4; else missing.push(n);
+  });
+  if(sim.recover&&!state.sys.thermal) supS=Math.max(0,supS-4);
+  dims.push({name:"保障分系统", score:supS,
+    note: missing.length?`缺少：${missing.join("、")}——省了钱也省了安全`: sim.recover&&!state.sys.thermal?"回收再入无热防护，一级会烧毁":"五项保障齐备，可靠性拉满"});
+  const total = Math.round(dims.reduce((s,d)=>s+d.score,0));
+  const grade = total>=90?"S":total>=80?"A":total>=70?"B":total>=55?"C":"D";
+  return {dims, total, grade};
+}
+/* ===== 火箭 SVG ===== */
+function rocketSVG(mini=false, liveryOverride=null, stOverride=null){
+  const lv = liveryOverride||state.livery;
+  const nS = stOverride?stOverride.nStages:state.nStages;
+  const nB = stOverride?stOverride.nBoosters:state.nBoosters;
+  const stages = stOverride?stOverride.stages:state.stages;
+  const bst = stOverride?(stOverride.bst||state.bst):state.bst;
+  const sys = stOverride?(stOverride.sys||state.sys):state.sys;
+  const list=[]; for(let i=0;i<nS;i++) list.push(stages[i]);
+  let Hm = 8; list.forEach(st=>Hm+=2+8*Math.log10(st.mp/1000+1));
+  if(nB>0) Hm = Math.max(Hm, 8+2+8*Math.log10(bst.mp/1000+1)+6);
+  const maxH = mini?70:470;
+  const sc = Math.min(mini?2.2:9, maxH/Hm);
+  const D = (lv.diam||3.7)*sc;
+  const W = mini?40:320, cx = mini?W/2:150;
+  const baseY = mini?74:520;
+  let s = `<svg width="${W}" height="${mini?78:540}" viewBox="0 0 ${W} ${mini?78:540}">`;
+  const bw = D*(lv.conical?0.62:0.55);
+  const propColor = p => ({lh2:"#2563eb",rp1:"#d97706",ch4:"#0d9488",solid:"#6b7280",udma:"#7c3aed"})[p];
+  if(nB>0){
+    const bh = (2+8*Math.log10(bst.mp/1000+1))*sc;
+    const by = baseY-bh;
+    const offs = nB===2?[-1,1]:[-1.6,-0.85,0.85,1.6];
+    offs.forEach(o=>{
+      const bx = cx+o*(D/2+bw/2+1);
+      const col = propColor(bst.prop);
+      if(lv.conical){
+        s += `<path d="M${bx-bw/2} ${baseY} L${bx-bw*0.18} ${by} L${bx+bw*0.18} ${by} L${bx+bw/2} ${baseY} Z" fill="${lv.body}" stroke="#C6CED8"/>`;
+        s += `<path d="M${bx-bw*0.34} ${baseY-4} L${bx-bw*0.14} ${by+6} L${bx+bw*0.14} ${by+6} L${bx+bw*0.34} ${baseY-4} Z" fill="${col}" opacity="0.7"/>`;
+      } else {
+        s += `<rect x="${bx-bw/2}" y="${by}" width="${bw}" height="${bh}" rx="${bw*0.2}" fill="${lv.body}" stroke="#C6CED8"/>`;
+        s += `<rect x="${bx-bw*0.32}" y="${by+4}" width="${bw*0.64}" height="${bh-8}" rx="${bw*0.12}" fill="${col}" opacity="0.7"/>`;
+        s += `<path d="M${bx-bw/2} ${by} Q${bx} ${by-bw*0.8} ${bx+bw/2} ${by} Z" fill="${lv.body}" stroke="#C6CED8"/>`;
+      }
+      if(!mini) s += `<path d="M${bx-bw*0.22} ${baseY} L${bx} ${baseY+7} L${bx+bw*0.22} ${baseY} Z" fill="#8B94A3"/>`;
+    });
+  }
+  let y = baseY;
+  const widths = list.map((st,i)=> D*(i===0?1:Math.max(0.55,1-0.18*i)));
+  if(!mini) s += `<g class="flame"><path d="M${cx-D*0.22} ${baseY+2} L${cx} ${baseY+46} L${cx+D*0.22} ${baseY+2} Z" fill="#F0653A"/><path d="M${cx-D*0.11} ${baseY+2} L${cx} ${baseY+30} L${cx+D*0.11} ${baseY+2} Z" fill="#FFC53D"/></g>`;
+  if(!mini) s += `<g class="smoke" fill="#D8DEE6"><circle cx="${cx-D*0.6}" cy="${baseY-2}" r="13"/><circle cx="${cx+D*0.6}" cy="${baseY-2}" r="13"/><circle cx="${cx}" cy="${baseY-6}" r="16"/></g>`;
+  list.forEach((st,i)=>{
+    const h = (2+8*Math.log10(st.mp/1000+1))*sc;
+    const w = widths[i];
+    const col = propColor(st.prop);
+    const yTop = y-h;
+    const ofR = st.of/(1+st.of);
+    s += `<rect x="${cx-w/2}" y="${yTop}" width="${w}" height="${h}" rx="${Math.min(6,w*0.12)}" fill="${lv.body}" stroke="#C6CED8"/>`;
+    const innerW = w*0.72, ix = cx-innerW/2;
+    const oxH = (h-6)*ofR;
+    s += `<rect x="${ix}" y="${yTop+3}" width="${innerW}" height="${oxH}" rx="2" fill="${col}" opacity="0.38"/>`;
+    s += `<rect x="${ix}" y="${yTop+3+oxH}" width="${innerW}" height="${h-6-oxH}" rx="2" fill="${col}" opacity="0.85"/>`;
+    if(!mini){
+      s += `<line x1="${ix}" y1="${yTop+3+oxH}" x2="${ix+innerW}" y2="${yTop+3+oxH}" stroke="#fff" stroke-width="1"/>`;
+      s += `<text x="${cx+w/2+4}" y="${yTop+12}" font-size="12" fill="#9CA3AF">LOX</text>`;
+      s += `<text x="${cx+w/2+4}" y="${y+h-4}" font-size="12" fill="#9CA3AF">${PROPS[st.prop].name}</text>`;
+    }
+    if(i<nS-1){ s += `<rect x="${cx-w/2}" y="${yTop-4}" width="${w}" height="4" fill="${lv.stripe}" opacity="0.85"/>`; }
+    if(i===0){
+      const nBell = Math.min(st.nEng, mini?3:7);
+      const bellW = Math.min(w*0.16, 10);
+      for(let b=0;b<nBell;b++){
+        const bx = cx - (nBell-1)*bellW*0.7/2 + b*bellW*0.7;
+        s += `<path d="M${bx-bellW*0.3} ${y} L${bx-bellW*0.5} ${y+(mini?3:8)} L${bx+bellW*0.5} ${y+(mini?3:8)} L${bx+bellW*0.3} ${y} Z" fill="#8B94A3"/>`;
+      }
+      if(sys.fins && !mini){
+        s += `<rect x="${cx-w/2-5}" y="${yTop+4}" width="5" height="9" fill="#5B6472"/>`;
+        s += `<rect x="${cx+w/2}" y="${yTop+4}" width="5" height="9" fill="#5B6472"/>`;
+      }
+      if(sys.recover && lv.legs && !mini){
+        s += `<path d="M${cx-w/2} ${y-14} L${cx-w/2-10} ${y+6}" stroke="#5B6472" stroke-width="2.5"/>`;
+        s += `<path d="M${cx+w/2} ${y-14} L${cx+w/2+10} ${y+6}" stroke="#5B6472" stroke-width="2.5"/>`;
+      }
+      s += `<rect x="${cx-w/2}" y="${yTop+h*0.42}" width="${w}" height="${Math.max(2,h*0.05)}" fill="${lv.stripe}"/>`;
+      if(!mini && lv.mark){
+        s += `<text x="${cx}" y="${yTop+h*0.32}" font-size="${Math.min(12,w*0.2)}" fill="${lv.stripe}" text-anchor="middle" font-weight="700" transform="rotate(-90 ${cx} ${yTop+h*0.32})">${lv.mark}</text>`;
+      }
+    }
+    y = yTop - (i<nS-1?4:0);
+  });
+  const fw = widths[0]*1.12, fh = 8*sc;
+  s += `<path d="M${cx-fw/2} ${y} Q${cx-fw/2} ${y-fh*0.72} ${cx} ${y-fh} Q${cx+fw/2} ${y-fh*0.72} ${cx+fw/2} ${y} Z" fill="${lv.body}" stroke="#C6CED8"/>`;
+  if(lv.tower){
+    s += `<line x1="${cx}" y1="${y-fh}" x2="${cx}" y2="${y-fh-14}" stroke="#D6453D" stroke-width="2"/>`;
+    s += `<path d="M${cx-4} ${y-fh-10} L${cx} ${y-fh-20} L${cx+4} ${y-fh-10} Z" fill="#D6453D"/>`;
+  }
+  if(!mini){
+    s += `<g stroke="#E5E9F0" font-size="12" fill="#9CA3AF">`;
+    const mPer = 20;
+    for(let hh=0; hh<=Hm+10; hh+=mPer){
+      const yy = baseY-hh*sc;
+      if(yy<20) break;
+      s += `<line x1="268" y1="${yy}" x2="276" y2="${yy}"/><text x="280" y="${yy+4}" stroke="none">${hh}m</text>`;
+    }
+    s += `</g>`;
+  }
+  s += `</svg>`;
+  return s;
+}
+/* ===== 渲染：任务与档案 ===== */
+function renderMissions(){
+  const box=$("missionList"); box.innerHTML="";
+  for(const [id,m] of Object.entries(MISSIONS)){
+    const div=document.createElement("div");
+    div.className="mission-item"+(state.mission===id?" active":"");
+    const stars="★".repeat(m.stars)+`<span class="off">${"★".repeat(5-m.stars)}</span>`;
+    div.innerHTML=`<div class="mname">${m.name}</div><div class="mmeta"><span class="stars">${stars}</span><span>需 Δv ${(m.dv/1000).toFixed(1)} km/s</span></div>`;
+    div.onclick=()=>{ if(state.animating)return; state.mission=id; state.payload=m.payload; renderAll(); };
+    box.appendChild(div);
+  }
+  $("paySlider").value=state.payload;
+  $("payVal").textContent=fmt(state.payload/1000,1);
+}
+function renderRealList(){
+  const box=$("realList"); box.innerHTML="";
+  REAL_ROCKETS.forEach(r=>{
+    const div=document.createElement("div");
+    div.className="real-item";
+    div.tabIndex=0;
+    div.setAttribute("role","button");
+    div.innerHTML=`<div class="thumb">${rocketSVG(true, r.livery, r)}</div>
+      <div><div class="rn">${r.name}</div><div class="rmeta"><div><div class="rd">${r.org}</div><div class="rf">${r.note}</div></div></div></div>`;
+    div.onclick=()=>loadReal(r);
+    box.appendChild(div);
+  });
+}
+function loadReal(r){
+  if(state.animating) return;
+  state.mission=r.mission; state.payload=r.payload;
+  state.nStages=r.nStages; state.nBoosters=r.nBoosters;
+  r.stages.forEach((st,i)=>state.stages[i]={...st});
+  if(r.bst) state.bst={...r.bst};
+  state.sys={...state.sys, recover:false, fins:false, ...r.sys};
+  state.livery={...DEFAULT_LIVERY, ...r.livery};
+  state.stageTab=0;
+  renderAll();
+  toast(`已加载真实档案：<b>${r.name}</b>（参数可任意修改）`);
+}
+/* ===== 渲染：构型 ===== */
+function curStage(){ return state.stageTab==="b"?state.bst:state.stages[state.stageTab]; }
+function renderConfig(){
+  document.querySelectorAll("#segStages button").forEach(b=>b.className=Number(b.dataset.v)===state.nStages?"active":"");
+  document.querySelectorAll("#segBoosters button").forEach(b=>b.className=Number(b.dataset.v)===state.nBoosters?"active":"");
+  const tabs=$("stageTabs"); tabs.innerHTML="";
+  const names=["一级","二级","三级"];
+  for(let i=0;i<state.nStages;i++){
+    const b=document.createElement("button");
+    b.textContent=names[i]; b.className=state.stageTab===i?"active":"";
+    b.onclick=()=>{state.stageTab=i;renderConfig();};
+    tabs.appendChild(b);
+  }
+  if(state.nBoosters>0){
+    const b=document.createElement("button");
+    b.textContent=`助推×${state.nBoosters}`; b.className=state.stageTab==="b"?"active":"";
+    b.onclick=()=>{state.stageTab="b";renderConfig();};
+    tabs.appendChild(b);
+  }
+  if(state.stageTab!=="b" && state.stageTab>=state.nStages) state.stageTab=0;
+  const st=curStage();
+  const grid=$("propGrid"); grid.innerHTML="";
+  Object.entries(PROPS).forEach(([pid,p])=>{
+    const b=document.createElement("button");
+    b.className="prop-btn"+(st.prop===pid?" active":"");
+    b.innerHTML=`<div class="pn"><span class="dot dot-${pid}"></span>${p.name}</div><div class="pd">${p.desc} · ¥${p.cost*10}/kg</div>`;
+    b.onclick=()=>{
+      st.prop=pid;
+      const firstEng=Object.keys(ENGINES).find(k=>ENGINES[k].prop===pid);
+      st.eng=firstEng;
+      const r=propRange(idMap[pid]);
+      if(r){ st.of=Math.min(Math.max(st.of,r[0]),r[1]); if(pid==="lh2")st.of=5.0; if(pid==="rp1")st.of=2.6; if(pid==="ch4")st.of=3.6; }
+      renderAll();
+    };
+    grid.appendChild(b);
+  });
+  const sel=$("engSelect"); sel.innerHTML="";
+  Object.entries(ENGINES).filter(([k,e])=>e.prop===st.prop).forEach(([k,e])=>{
+    const o=document.createElement("option"); o.value=k; o.textContent=e.name;
+    sel.appendChild(o);
+  });
+  sel.value=st.eng;
+  const e=ENGINES[st.eng];
+  $("engInfo").textContent=`海平面 ${e.sl} kN · 真空 ${e.vac} kN · 单价 ¥${e.price}万`;
+  $("nEngSlider").value=st.nEng; $("nEngVal").textContent=st.nEng+" 台";
+  $("mpSlider").value=100*Math.log10(st.mp/2000)/3.3;
+  $("mpVal").textContent=fmt(st.mp/1000, st.mp<10000?1:0);
+  const of=$("ofSlider"), r=propRange(idMap[st.prop]);
+  if(r){ of.disabled=false; of.min=r[0]; of.max=r[1]; of.value=st.of; $("ofVal").textContent=fmt(st.of,2);
+    const c=computed(idMap[st.prop]);
+    $("ofHint").textContent=`最佳 O/F ≈ ${fmt(c.of_peak,2)}（比冲峰值在富燃区）`;
+  } else { of.disabled=true; of.min=0; of.max=1; of.value=0; $("ofVal").textContent="—";
+    $("ofHint").textContent="配方固定，氧燃比不可调（文献典型值）"; }
+  $("epsSlider").value=st.eps; $("epsVal").textContent=fmt(st.eps,3);
+  $("epsHint").textContent=`该推进剂工程参考 ε ≈ ${PROPS[st.prop].eps}（贮箱越轻越激进，也越不可信）`;
+}
+/* ===== 渲染：分系统 ===== */
+function renderSys(){
+  const map={swRecover:"recover",swFins:"fins",swGuide:"guideRed",swTele:"telemetry",swPower:"power",swThermal:"thermal",swFts:"fts",swSepRed:"sepRed"};
+  for(const [id,k] of Object.entries(map)) $(id).className="switch"+(state.sys[k]?" on":"");
+  document.querySelectorAll("#segSep button").forEach(b=>b.className=b.dataset.v===state.sys.sepMode?"active":"");
+  // 没买任何冗余时别显示 +0.0 t · ¥0万，直接说清楚
+  $("sysSummary").textContent=systemsCost()?`分系统合计：+${fmt(systemsMass(),1)} t · ¥${fmt(systemsCost(),0)}万`:"分系统合计：一项没配，全靠裸机运气";
+  const un = uncoveredList();
+  const rl = $("riskLine");
+  if(un.length){ rl.className="risk-line bad"; rl.textContent=`事故目录中 ${un.length} 项无对策：${un.map(u=>u.name).join("、")}。详见发射总结。`; }
+  else{ rl.className="risk-line ok"; rl.textContent="事故目录内全部险情均有冗余或构型对策接管。"; }
+}
+/* ===== 渲染：评分与预览 ===== */
+function radarSVG(sc){
+  /*  viewBox 留出标签余量：104px 盒子会把五维文字裁掉（历史 bug，勿改回） */
+  const cx=62,cy=56,R=38,n=5;
+  let svg=`<svg width="124" height="116" viewBox="0 0 124 116">`;
+  const pt=(i,r)=>{const a=-Math.PI/2+i*2*Math.PI/n;return [cx+r*Math.cos(a),cy+r*Math.sin(a)];};
+  [0.33,0.66,1].forEach(f=>{
+    svg+=`<polygon points="${[...Array(n)].map((_,i)=>pt(i,R*f).map(v=>fmt(v,1)).join(",")).join(" ")}" fill="none" stroke="#E5E7EB"/>`;
+  });
+  const vals=sc.dims.map(d=>d.score/20);
+  svg+=`<polygon points="${vals.map((v,i)=>pt(i,R*Math.max(0.04,v)).map(x=>fmt(x,1)).join(",")).join(" ")}" fill="rgba(37,99,235,.22)" stroke="#2563eb" stroke-width="1.6"/>`;
+  const labels=["总体","结构","推进","GNC","保障"];
+  labels.forEach((t,i)=>{const [x,y]=pt(i,R+11);svg+=`<text x="${fmt(x,1)}" y="${fmt(y+4,1)}" font-size="12" fill="#9CA3AF" text-anchor="middle">${t}</text>`;});
+  svg+=`</svg>`;
+  return svg;
+}
+function dimRows(sc){
+  return sc.dims.map(d=>`<div class="dim-row">
+    <div class="dl"><span>${d.name}</span><b>${fmt(d.score,1)} / 20</b></div>
+    <div class="dim-track"><div class="dim-fill ${d.score>=15?"good":d.score>=10?"":"mid"}" data-w="${d.score/20*100}"></div></div>
+    <div class="dim-note">${d.note}</div></div>`).join("");
+}
+function paintBars(root){ root.querySelectorAll(".dim-fill").forEach(el=>{ el.style.width=el.dataset.w+"%"; }); }
+function renderScore(sim, sc){
+  $("scoreNum").textContent=sc.total;
+  const g=$("gradeBadge");
+  g.textContent=sc.grade;
+  g.className="grade g-"+sc.grade;
+  $("radarBox").innerHTML=radarSVG(sc);
+  $("dimList").innerHTML=dimRows(sc);
+  paintBars($("dimList"));
+  $("gTW").innerHTML=fmt(sim.tw,2);
+  $("gTW").className="gv"+(sim.tw>=1.15?"":" bad");
+  $("gDV").innerHTML=fmt(sim.dv/1000,2)+` <small>km/s</small>`;
+  $("gDV").className="gv"+(sim.dv>=sim.need?"":" bad");
+  $("gCpk").innerHTML=`¥${fmt(sim.costPerKg,0)}<small>/kg</small>`;
+  $("gFrac").innerHTML=fmt(sim.payload/sim.m0*100,1)+` <small>%</small>`;
+  $("scoreFoot").textContent=`全箭成本 ¥${fmt(sim.cost,0)}万 · 评分实时刷新，发射成功另有经验与成就。模型见"数据说明"。`;
+}
+function updateGeomNote(){
+  const g=rocketGeom();
+  $("geomNote").textContent=`全长 ≈ ${fmt(g.H,0)} m · 直径 ${fmt(g.D,1)} m · ${state.nStages} 级${state.nBoosters>0?` + ${state.nBoosters} 助推`:""} · ${state.sys.recover?"回收构型":"一次性"}`;
+}
+function renderAll(){
+  renderMissions(); renderConfig(); renderSys();
+  $("rocketWrap").innerHTML=rocketSVG();
+  updateGeomNote();
+  $("liveryName").textContent=state.livery.name||"自定义构型";
+  const sim=simulate();
+  $("teleM").textContent=fmt(sim.m0/1000,0);
+  renderScore(sim, scoreDesign(sim));
+}
+/* ===== 发射 ===== */
+function launch(){
+  if(state.animating) return;
+  const sim=simulate();
+  const incidents=rollIncidents();
+  const fatal=incidents.find(i=>i.status==="fatal");
+  const recoverLost=incidents.some(i=>i.status==="recoverLost");
+  state.animating=true;
+  state.pending={sim, incidents, fatal, recoverLost};
+  meta.launches++; saveMeta();
+  $("btnLaunch").disabled=true;
+  const stage=$("stageCard");
+  stage.classList.remove("anim-success","anim-pad","anim-sub");
+  const chips=document.querySelectorAll("#checklist span");
+  chips.forEach(c=>c.className="");
+  let ci=0;
+  const chk=setInterval(()=>{
+    chips[ci].className="ok"; ci++;
+    if(ci>=chips.length){ clearInterval(chk); countdown(sim, fatal); }
+  },260);
+}
+function countdown(sim, fatal){
+  const stage=$("stageCard");
+  let n=3;
+  $("btnLaunch").innerHTML=`T-${n}`;
+  const cd=setInterval(()=>{
+    n--;
+    if(n>0){ $("btnLaunch").innerHTML=`T-${n}`; return; }
+    clearInterval(cd);
+    $("btnLaunch").innerHTML="点火<br>发射";
+    const failed = sim.fail || fatal;
+    const cls=(sim.fail==="pad"||sim.fail==="slow")?"anim-pad":(failed?"anim-sub":"anim-success");
+    stage.classList.add(cls);
+    runTelemetry(cls);
+    setTimeout(finishLaunch,4300);
+  },700);
+}
+function runTelemetry(cls){
+  const t0=performance.now(),dur=4000;
+  const tick=now=>{
+    const t=Math.min(1,(now-t0)/dur);
+    let T,H,V;
+    if(cls==="anim-pad"){T=t*24;H=0;V=0;}
+    else if(cls==="anim-sub"){T=t*220;H=140*Math.sin(Math.PI*t*0.82);V=6.8*Math.sin(Math.PI*t*0.6);}
+    else{T=t*240;H=200*t*t;V=7.8*t;}
+    $("teleT").textContent=fmt(T,1);$("teleH").textContent=fmt(Math.max(0,H),1);$("teleV").textContent=fmt(Math.max(0,V),2);
+    if(t<1)requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+/* 发射收尾：不再弹窗，归档复盘并跳转到发射总结板块 */
+function finishLaunch(){
+  const {sim, incidents, fatal, recoverLost} = state.pending;
+  const m=MISSIONS[state.mission];
+  const sc=scoreDesign(sim);
+  const ok=!sim.fail && !fatal;
+  const timeline=[...sim.events];
+  if(sim.burnTime>210 && !sim.fail) timeline.push({t:205, label:"整流罩分离", kind:"normal"});
+  incidents.forEach(i=>{
+    timeline.push({t:i.t, label:`${i.name} —— ${i.status==="resolved"?"冗余接管，任务继续":i.status==="recoverLost"?"一级损失":i.cons}`,
+      kind: i.status==="resolved"?"warn":"bad"});
+  });
+  /* 致命事故后的飞行不存在：截断事故时刻之后的所有事件 */
+  if(fatal) for(let i=timeline.length-1;i>=0;i--) if(timeline[i].t>fatal.t) timeline.splice(i,1);
+  if(ok) timeline.push({t:sim.burnTime, label:`入轨 · ${fmt(sim.payload/1000,1)} t 载荷释放`, kind:"ok"});
+  else if(fatal) timeline.push({t:fatal.t, label:"飞行终止 · 残骸坠落", kind:"bad"});
+  else if(sim.fail==="sub") timeline.push({t:sim.burnTime, label:`末速差 ${fmt((sim.need-sim.dv)/1000,2)} km/s · 再入坠毁`, kind:"bad"});
+  else timeline.push({t:24, label:"推力不足 · 未离开发射台", kind:"bad"});
+  timeline.sort((a,b)=>a.t-b.t);
+  const review=[];
+  const weakest=[...sc.dims].sort((a,b)=>a.score-b.score)[0];
+  if(ok){
+    review.push(`最弱项：${weakest.name}（${fmt(weakest.score,1)}/20）——${weakest.note}`);
+    review.push(sim.recover? (recoverLost?"载荷入轨但一级损失：回收的代价这次付了全款":"回收构型完成任务：预留的 15% 推进剂没有白留") : "试试回收复用：运力缩水，但一级能回来——SpaceX 的取舍");
+    if(incidents.some(i=>i.status==="resolved")) review.push("本次有险情被冗余接管：保险钱花得值，对照时间线看是哪几项开关救的场");
+  }else{
+    if(fatal) review.push(`致命事故：${fatal.name}（T+${fmt(fatal.t,0)} s）——${fatal.cons}`);
+    if(sim.fail==="pad"||sim.fail==="slow"){
+      review.push(`起飞推重比 ${fmt(sim.tw,2)}（需 ≥1.15）：增加一级发动机数量，或换大推力型号、减轻载荷`);
+      review.push(state.stages[0].prop==="lh2"?"氢氧推力密度低：一级更适合煤油/固体/常温肼类，氢氧留给上面级":"起飞推力=发动机台数×单台海平面推力：先加台数或换大推力型号，再考虑减重");
+    }
+    if(sim.fail==="sub"){
+      const up=state.stages[state.nStages-1];
+      if(up.prop!=="lh2") review.push("上面级换氢氧：排气摩尔质量降到约 11 g/mol，比冲提升近 20%");
+      if(sim.recover) review.push("回收预留了 15% 一级推进剂：关掉回收或多加注");
+    }
+    review.push(`最弱项：${weakest.name}——${weakest.note}`);
+  }
+  const gained=ok?100*m.stars:20;
+  meta.xp+=gained;
+  if(!ok) unlock("first_fail");
+  if(ok){
+    unlock("first_success");
+    if(sim.recover && !recoverLost) unlock("recover");
+    if(incidents.some(i=>i.status==="resolved")) unlock("save");
+    if(state.mission==="moon") unlock("moon");
+    if(state.mission==="mars") unlock("mars");
+    let allH2=true; for(let i=0;i<state.nStages;i++) if(state.stages[i].prop!=="lh2") allH2=false;
+    if(allH2) unlock("all_h2");
+    if(sim.cost<=0.6*sim.refCost) unlock("frugal");
+    if(sc.total>=90) unlock("gold");
+    if(state.nStages===3) unlock("three");
+    if(state.nBoosters>0) unlock("booster");
+    const name=`${m.name.split(" ")[0]}·${state.livery.name||"自定义"}-${meta.archive.length+1}`;
+    meta.archive.unshift({name, snapshot:JSON.parse(JSON.stringify({mission:state.mission,payload:state.payload,nStages:state.nStages,nBoosters:state.nBoosters,stages:state.stages,bst:state.bst,sys:state.sys,livery:state.livery}))});
+    meta.archive=meta.archive.slice(0,12);
+    toast(`已存入我的设计：<b>${name}</b>`);
+  }
+  if(meta.launches>=10) unlock("ten");
+  const report={
+    ts:Date.now(), no:meta.launches, ok, recoverLost,
+    fail: sim.fail, fatalName: fatal?fatal.name:null,
+    mission:state.mission, missionName:m.name, livery:state.livery.name||"自定义构型",
+    payload:sim.payload, tw:sim.tw, dv:sim.dv, need:sim.need, m0:sim.m0, propMass:sim.propMass,
+    cost:sim.cost, propCost:sim.propCost, engCost:sim.engCost, sysCost:sim.sysCost, costPerKg:sim.costPerKg, refCost:sim.refCost,
+    score:sc.total, grade:sc.grade, dims:sc.dims, gained,
+    timeline, review,
+    incidents:incidents.map(i=>({name:i.name,t:i.t,status:i.status})),
+    uncovered:uncoveredList().map(u=>({name:u.name,cons:u.cons,fix:u.fix})),
+    recover:state.sys.recover,
+  };
+  meta.history.unshift(report);
+  meta.history=meta.history.slice(0,8);
+  saveMeta(); renderLevel();
+  state.reportIdx=0;
+  state.animating=false;
+  $("stageCard").classList.remove("anim-success","anim-pad","anim-sub");
+  $("teleT").textContent="0.0";$("teleH").textContent="0.0";$("teleV").textContent="0.00";
+  $("btnLaunch").disabled=false;
+  location.hash="#report";
+}
+/* ===== 发射总结渲染 ===== */
+function verdictOf(r){
+  if(r.ok && r.recoverLost) return {cls:"v-warn", txt:"入轨成功 · 一级损失"};
+  if(r.ok) return {cls:"v-ok", txt:"任务成功"};
+  return {cls:"v-bad", txt:"任务失败"};
+}
+function renderReport(){
+  const has=meta.history.length>0;
+  $("repEmpty").classList.toggle("hide",has);
+  $("repBody").classList.toggle("hide",!has);
+  $("repCnt").textContent=has?meta.history.length:"";
+  if(!has) return;
+  const r=meta.history[Math.min(state.reportIdx,meta.history.length-1)];
+  const v=verdictOf(r);
+  $("repTitle").textContent=`第 ${r.no} 次飞行 · ${r.livery}`;
+  $("repMeta").textContent=`${r.missionName} · 载荷 ${fmt(r.payload/1000,1)} t · ${new Date(r.ts).toLocaleString("zh-CN",{hour12:false})} · +${r.gained} XP`;
+  const vd=$("repVerdict"); vd.className="rep-verdict "+v.cls; vd.textContent=v.txt;
+  $("repTimeline").innerHTML=r.timeline.map(e=>`<div class="tl-row ${e.kind}"><code>T+${fmt(e.t,0)}s</code><span class="tl-mark"></span><div><div class="tl-t">${e.label}</div></div></div>`).join("");
+  $("repReviewTitle").textContent=r.ok?"设计讲评":"工程简报 · 失败分析";
+  const rl=$("repReview"); rl.className="mark-list"+(r.ok?"":" bad");
+  rl.innerHTML=r.review.map(t=>`<li>${t}</li>`).join("");
+  $("repKv").innerHTML=`
+    <div class="kv"><span class="k">起飞推重比</span><span class="v ${r.tw>=1.15?"":"bad"}">${fmt(r.tw,2)}</span></div>
+    <div class="kv"><span class="k">总 Δv / 需求</span><span class="v ${r.dv>=r.need?"":"bad"}">${fmt(r.dv/1000,2)}<small> / ${fmt(r.need/1000,1)} km/s</small></span></div>
+    <div class="kv"><span class="k">起飞质量</span><span class="v">${fmt(r.m0/1000,0)}<small> t</small></span></div>
+    <div class="kv"><span class="k">推进剂占比</span><span class="v">${fmt(r.propMass/r.m0*100,0)}<small> %</small></span></div>
+    <div class="kv"><span class="k">单位载荷成本</span><span class="v">¥${fmt(r.costPerKg,0)}<small> /kg</small></span></div>`;
+  $("repScore").textContent=r.score;
+  const rg=$("repGrade"); rg.textContent=r.grade; rg.className="grade g-"+r.grade;
+  $("repRadar").innerHTML=radarSVG({dims:r.dims});
+  $("repDims").innerHTML=dimRows({dims:r.dims});
+  paintBars($("repDims"));
+  $("repRiskCnt").textContent=r.uncovered.length?`${r.uncovered.length} 项无对策`:"全部有对策";
+  const ul=$("repUncovered");
+  ul.className="mark-list "+(r.uncovered.length?"bad":"");
+  ul.innerHTML=r.uncovered.length
+    ? r.uncovered.map(u=>`<li>${u.name}：${u.cons}<span class="fix">对策 → ${u.fix}</span></li>`).join("")
+    : `<li>当前构型对事故目录内全部险情都有冗余或构型对策。保持这份清单为空，是总师最便宜的安全投资。</li>`;
+  $("repCost").innerHTML=`
+    <div class="kv"><span class="k">推进剂</span><span class="v">¥${fmt(r.propCost,0)}<small> 万 · ¥${fmt(r.propCost*10000/Math.max(r.propMass,1),1)}/kg</small></span></div>
+    <div class="kv"><span class="k">发动机</span><span class="v">¥${fmt(r.engCost,0)}<small> 万</small></span></div>
+    <div class="kv"><span class="k">分系统</span><span class="v">${r.sysCost?`¥${fmt(r.sysCost,0)}<small> 万</small>`:"一项没买"}</span></div>
+    <div class="kv"><span class="k">全箭合计</span><span class="v">¥${fmt(r.cost,0)}<small> 万</small></span></div>
+    <div class="kv"><span class="k">折合载荷</span><span class="v">¥${fmt(r.costPerKg,0)}<small> /kg</small></span></div>
+    <div class="kv"><span class="k">任务参考成本</span><span class="v">¥${fmt(r.refCost,0)}<small> 万</small></span></div>`;
+  $("repHist").innerHTML=meta.history.map((h,i)=>{
+    const hv=verdictOf(h);
+    return `<button class="hist-chip${i===state.reportIdx?" active":""}" data-i="${i}"><span class="hd ${hv.cls==="v-ok"?"hd-ok":hv.cls==="v-warn"?"hd-warn":"hd-bad"}"></span>#${h.no} ${h.livery} · ${h.score}${h.grade}</button>`;
+  }).join("");
+  document.querySelectorAll("#repHist .hist-chip").forEach(b=>b.onclick=()=>{state.reportIdx=Number(b.dataset.i);renderReport();});
+}
+function exportReport(){
+  const r=meta.history[Math.min(state.reportIdx,meta.history.length-1)];
+  if(!r) return;
+  const L=[];
+  L.push(`# MXgoto · 第 ${r.no} 次飞行简报`,"");
+  L.push(`- 构型：${r.livery}　任务：${r.missionName}　载荷：${fmt(r.payload/1000,1)} t`);
+  L.push(`- 结论：${verdictOf(r).txt}　评分：${r.score} ${r.grade}　时间：${new Date(r.ts).toLocaleString("zh-CN",{hour12:false})}`,"");
+  L.push("## 飞行时间线");
+  r.timeline.forEach(e=>L.push(`- T+${fmt(e.t,0)}s　${e.label}`));
+  L.push("","## 讲评"); r.review.forEach(t=>L.push(`- ${t}`));
+  L.push("","## 无法应对的事故");
+  if(r.uncovered.length) r.uncovered.forEach(u=>L.push(`- ${u.name}：${u.cons}（对策：${u.fix}）`));
+  else L.push("- 无：目录内险情均有对策");
+  L.push("","## 成本");
+  L.push(`- 推进剂 ¥${fmt(r.propCost,0)}万 / 发动机 ¥${fmt(r.engCost,0)}万 / 分系统 ¥${fmt(r.sysCost,0)}万`);
+  L.push(`- 合计 ¥${fmt(r.cost,0)}万，折合 ¥${fmt(r.costPerKg,0)}/kg 载荷`,"");
+  L.push("> 教学演示模型：比冲为 Cantera 理想值，事故概率为教学量级。");
+  const blob=new Blob([L.join("\n")],{type:"text/markdown;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download=`MXgoto-第${r.no}次飞行简报.md`;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  toast("简报已导出为 Markdown");
+}
+/* ===== 等级 / 成就 / 我的设计 ===== */
+function renderLevel(){ $("lvBadge").textContent=`Lv.${level()} ${LV_TITLES[level()-1]}`; }
+function toast(msg){
+  const d=document.createElement("div");
+  d.className="toast"; d.innerHTML=msg;
+  d.style.top=(70+document.querySelectorAll(".toast").length*50)+"px";
+  document.body.appendChild(d);
+  setTimeout(()=>d.remove(),3200);
+}
+function unlock(id){
+  if(meta.ach[id])return;
+  meta.ach[id]=Date.now();
+  const a=ACHS.find(x=>x.id===id);
+  toast(`成就解锁：<b>${a.name}</b>`);
+}
+function renderArchive(){
+  const box=$("archList"); box.innerHTML="";
+  if(!meta.archive.length){
+    box.innerHTML=`<div class="empty"><div class="ei">🗂</div><h3>船坞还空着</h3><p>成功入轨一次，设计就会自动存进来，参数快照齐全，想复飞点一下就行。</p></div>`;
+    return;
+  }
+  meta.archive.forEach(a=>{
+    const div=document.createElement("div");
+    div.className="arch-item";
+    const s=a.snapshot;
+    div.innerHTML=`<div><div class="an">${a.name}</div><div class="ad">${MISSIONS[s.mission].name} · ${s.nStages}级${s.nBoosters?`+${s.nBoosters}助推`:""} · ${fmt(s.payload/1000,1)}t</div></div>`;
+    const b=document.createElement("button");
+    b.className="btn";
+    b.textContent="加载设计";
+    b.onclick=()=>{
+      Object.assign(state, JSON.parse(JSON.stringify(s)));
+      state.stageTab=0;
+      $("archOverlay").classList.remove("show");
+      location.hash="#game"; renderAll();
+    };
+    div.appendChild(b);
+    box.appendChild(div);
+  });
+}
+function renderAch(){
+  $("achSub").textContent=`已解锁 ${Object.keys(meta.ach).length}/${ACHS.length} · XP ${meta.xp} · 累计发射 ${meta.launches} 次`;
+  $("xpFill").style.width=Math.min(100,(meta.xp%300)/300*100)+"%";
+  $("achGrid").innerHTML=ACHS.map(a=>`<div class="ach-item${meta.ach[a.id]?"":" locked"}"><div class="ai">${a.icon}</div><div><b>${a.name}</b><span>${a.desc}</span></div></div>`).join("");
+}
+/* ===== 沙盘 ===== */
+const SB_IDS=["lh2_lox","rp1_lox","ch4_lox","udmh_nto","solid_apcp"];
+function renderPropList(){
+  const box=$("propList"); box.innerHTML="";
+  SB_IDS.forEach(id=>{
+    const p=DATA.propellants.find(x=>x.id===id);
+    const lit=p.source==="literature";
+    const pid=Object.keys(idMap).find(k=>idMap[k]===id);
+    const div=document.createElement("div");
+    div.className="prop-list-item"+(state.sbProp===id?" active":"");
+    div.innerHTML=`<div class="pn">${p.name}${lit?'<span class="badge-lit">文献值</span>':''}</div>
+      <div class="pf">${p.formula} · ¥${PROPS[pid].cost*10}/kg</div>
+      <div class="pt">${lit?p.note:`最佳 O/F ≈ ${fmt(p.of_peak,2)} · 峰值真空比冲 ${fmt(Math.max(...p.points.map(q=>q.isp_vac)),0)} s`}</div>`;
+    div.onclick=()=>{ state.sbProp=id; if(!lit)state.sbOf=computed(id).of_peak; renderSandbox(); };
+    box.appendChild(div);
+  });
+}
+function renderChart(){
+  const p=DATA.propellants.find(x=>x.id===state.sbProp);
+  const box=$("chartBox");
+  if(p.source==="literature"){
+    $("chartSub").textContent="该组合为文献典型值，无氧燃比扫描曲线";
+    box.innerHTML=`<div class="empty"><div class="ei">📉</div><h3>这条组合没有扫描曲线</h3><p>${p.note}。右侧数据卡给出典型性能；要看曲线请切到氢氧 / 煤油 / 甲烷三组计算数据。</p></div>`;
+    $("sbSlider").disabled=true;
+    return;
+  }
+  $("sbSlider").disabled=false;
+  $("chartSub").textContent=`${p.name} · 室压 10 MPa · Cantera 化学平衡 + 分步平衡膨胀`;
+  const pts=p.points;
+  const W=640,H=330,L=52,R=56,T=18,B=40,pw=W-L-R,ph=H-T-B;
+  const xmin=pts[0].of,xmax=pts[pts.length-1].of;
+  const X=v=>L+(v-xmin)/(xmax-xmin)*pw;
+  const series=[
+    {k:"isp_vac",color:"#2563eb",name:"真空比冲 (s)",min:0,max:500},
+    {k:"Tc",color:"#d97706",name:"燃烧温度 (K)",min:0,max:4000},
+    {k:"M",color:"#0d9488",name:"排气摩尔质量 (g/mol)",min:0,max:30},
+  ];
+  const Y=(v,s)=>T+ph-(v-s.min)/(s.max-s.min)*ph;
+  let svg=`<svg viewBox="0 0 ${W} ${H}" class="chart-svg">`;
+  for(let i=0;i<=5;i++){
+    const y=T+ph-i/5*ph;
+    svg+=`<line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}" stroke="#EEF1F4"/>`;
+    svg+=`<text x="${L-8}" y="${y+4}" font-size="12" fill="#2563eb" text-anchor="end">${i*100}</text>`;
+    svg+=`<text x="${W-R+8}" y="${y+4}" font-size="12" fill="#d97706">${i*800}</text>`;
+  }
+  for(let v=Math.ceil(xmin);v<=xmax;v++) svg+=`<text x="${X(v)}" y="${H-14}" font-size="12" fill="#9CA3AF" text-anchor="middle">${v}</text>`;
+  svg+=`<text x="${L}" y="${H-2}" font-size="12" fill="#9CA3AF">氧燃比 O/F（质量比）　左轴：比冲　右轴：温度　摩尔质量满量程 30 g/mol</text>`;
+  series.forEach(s=>{
+    svg+=`<path d="${pts.map((q,i)=>`${i?"L":"M"}${fmt(X(q.of),1)} ${fmt(Y(q[s.k],s),1)}`).join(" ")}" fill="none" stroke="${s.color}" stroke-width="2.4"/>`;
+  });
+  const cur=interp(state.sbProp,state.sbOf);
+  const cx2=X(state.sbOf);
+  svg+=`<line x1="${cx2}" y1="${T}" x2="${cx2}" y2="${T+ph}" stroke="#1d4ed8" stroke-dasharray="4 3"/>`;
+  series.forEach(s=>{svg+=`<circle cx="${cx2}" cy="${Y(cur[s.k],s)}" r="4.5" fill="#fff" stroke="${s.color}" stroke-width="2.5"/>`;});
+  let lx=L+8;
+  series.forEach(s=>{
+    svg+=`<rect x="${lx}" y="${T+4}" width="10" height="10" rx="2" fill="${s.color}"/><text x="${lx+14}" y="${T+14}" font-size="12" fill="#6B7280">${s.name}</text>`;
+    lx+=s.name.length*12+46;
+  });
+  svg+=`</svg>`;
+  box.innerHTML=svg;
+  const sl=$("sbSlider");
+  sl.min=xmin;sl.max=xmax;sl.value=state.sbOf;
+  $("sbOfVal").textContent=fmt(state.sbOf,2);
+}
+function renderSbCards(){
+  const p=DATA.propellants.find(x=>x.id===state.sbProp);
+  const lit=p.source==="literature";
+  const dv=lit?{isp_vac:p.isp_vac_typical,isp_sl:p.isp_sl_typical,Tc:p.Tc_typical,M:p.M_typical,rho_bulk:p.id==="solid_apcp"?1800:1220,rho_isp:null}:interp(state.sbProp,state.sbOf);
+  $("mIsp").innerHTML=`${fmt(dv.isp_vac,0)} <small>s</small>`;
+  $("mTc").innerHTML=`${fmt(dv.Tc,0)} <small>K</small>`;
+  $("mM").innerHTML=`${fmt(dv.M,1)} <small>g/mol</small>`;
+  $("mIspSl").textContent=`${fmt(dv.isp_sl,0)} s`;
+  $("mRho").textContent=`${fmt(dv.rho_bulk,0)} kg/m³`;
+  $("mRhoIsp").textContent=lit?"—":`${fmt(dv.rho_isp/1000,0)} ×10³`;
+}
+function renderRecovery(){
+  const p1=maxPayload(false),p2=maxPayload(true);
+  const base=Math.max(p1,1);
+  $("recBar1").style.width="100%";
+  $("recBar2").style.width=(p2/base*100)+"%";
+  $("recVal1").textContent=p1>0?`${fmt(p1/1000,1)} t`:"无法入轨";
+  $("recVal2").textContent=p2>0?`${fmt(p2/1000,1)} t（−${fmt((1-p2/base)*100,0)}%）`:"无法入轨";
+  $("recNote").textContent=p1>0?"按当前构型反解最大入轨载荷（Δv 9.4 km/s）。回收预留 15% 一级推进剂——运力缩水换来一级复用。":"当前构型推重比不足或 Δv 不够，回设计台调整。";
+}
+function renderSandbox(){ renderPropList(); renderChart(); renderSbCards(); renderRecovery(); }
+/* ===== 事件 ===== */
+document.querySelectorAll("#segStages button").forEach(b=>b.onclick=()=>{state.nStages=Number(b.dataset.v); if(state.stageTab!=="b"&&state.stageTab>=state.nStages)state.stageTab=0; renderAll();});
+document.querySelectorAll("#segBoosters button").forEach(b=>b.onclick=()=>{state.nBoosters=Number(b.dataset.v); if(state.nBoosters===0&&state.stageTab==="b")state.stageTab=0; renderAll();});
+document.querySelectorAll("#segSep button").forEach(b=>b.onclick=()=>{state.sys.sepMode=b.dataset.v; renderAll();});
+$("paySlider").oninput=e=>{state.payload=Number(e.target.value);$("payVal").textContent=fmt(state.payload/1000,1);const sim=simulate();$("teleM").textContent=fmt(sim.m0/1000,0);renderScore(sim,scoreDesign(sim));};
+$("engSelect").onchange=e=>{curStage().eng=e.target.value;renderAll();};
+$("nEngSlider").oninput=e=>{curStage().nEng=Number(e.target.value);$("nEngVal").textContent=curStage().nEng+" 台";const sim=simulate();renderScore(sim,scoreDesign(sim));renderSys();};
+$("mpSlider").oninput=e=>{
+  const st=curStage();
+  st.mp=Math.round(2000*Math.pow(10,Number(e.target.value)*3.3/100)/100)*100;
+  $("mpVal").textContent=fmt(st.mp/1000,st.mp<10000?1:0);
+  $("rocketWrap").innerHTML=rocketSVG();
+  updateGeomNote();
+  const sim=simulate();$("teleM").textContent=fmt(sim.m0/1000,0);renderScore(sim,scoreDesign(sim));renderSys();
+};
+$("ofSlider").oninput=e=>{curStage().of=Number(e.target.value);$("ofVal").textContent=fmt(curStage().of,2);$("rocketWrap").innerHTML=rocketSVG();const sim=simulate();renderScore(sim,scoreDesign(sim));};
+$("epsSlider").oninput=e=>{curStage().eps=Number(e.target.value);$("epsVal").textContent=fmt(curStage().eps,3);const sim=simulate();$("teleM").textContent=fmt(sim.m0/1000,0);renderScore(sim,scoreDesign(sim));renderSys();};
+const sysMap={swRecover:"recover",swFins:"fins",swGuide:"guideRed",swTele:"telemetry",swPower:"power",swThermal:"thermal",swFts:"fts",swSepRed:"sepRed"};
+for(const [id,k] of Object.entries(sysMap)) $(id).onclick=()=>{if(state.animating)return;state.sys[k]=!state.sys[k];renderAll();};
+$("btnLaunch").onclick=launch;
+$("sbSlider").oninput=e=>{state.sbOf=Number(e.target.value);renderChart();renderSbCards();};
+$("btnArchive").onclick=()=>{renderArchive();$("archOverlay").classList.add("show");};
+$("btnAch").onclick=()=>{renderAch();$("achOverlay").classList.add("show");};
+$("archClose").onclick=()=>$("archOverlay").classList.remove("show");
+$("achClose").onclick=()=>$("achOverlay").classList.remove("show");
+$("btnAbout").onclick=()=>{
+  $("aboutMethod").textContent=DATA.meta.method+"　室压 "+DATA.meta.chamber_pressure_MPa+" MPa";
+  $("aboutCaveats").innerHTML=DATA.meta.caveats.map(c=>`<li>${c}</li>`).join("");
+  $("aboutFlight").textContent="飞行判定：数值积分 Σ(F/m)dt（dt=0.5s），大气段（前160 s）用海平面参数、之后用真空参数；助推器与芯一级并联同燃，燃尽即抛；回收预留15%一级推进剂。事故目录概率为教学量级：对策在场记险情、缺席记致命；回收类事故只损失一级不否定入轨。发动机推力/价格、火箭档案参数为公开资料近似值（NASA、国家航天局、维基百科等），比冲统一采用 Cantera 理想计算值，高于真实发动机工程值。五维评分：总体20（Δv余量8/推重比4/载荷占比4/经济性4）+ 结构20（结构系数10/长细比5/级数5）+ 推进20（比冲利用8/起飞动力6/推进剂搭配6）+ GNC20（分离方案6/栅格舵7/制导冗余7）+ 保障20（五项各4）。发射动画为示意，非弹道仿真。";
+  $("aboutOverlay").classList.add("show");
+};
+$("aboutClose").onclick=()=>$("aboutOverlay").classList.remove("show");
+$("repGoDesign").onclick=()=>{location.hash="#game";};
+$("repBack").onclick=()=>{location.hash="#game";};
+$("repRelaunch").onclick=()=>{location.hash="#preview";setTimeout(launch,350);};
+$("repMenuBtn").onclick=e=>{e.stopPropagation();$("repMenu").classList.toggle("show");};
+document.addEventListener("click",()=>$("repMenu").classList.remove("show"));
+$("repExport").onclick=exportReport;
+$("repClear").onclick=()=>{
+  if(!confirm("清空全部发射历史？成就与我的设计不受影响。")) return;
+  meta.history=[]; state.reportIdx=0; saveMeta(); renderReport();
+  toast("发射历史已清空");
+};
+/* ===== 路由 ===== */
+function route(){
+  const h=location.hash==="#sandbox"?"sandbox":location.hash==="#report"?"report":location.hash==="#preview"?"preview":"game";
+  $("view-game").classList.toggle("hide",h!=="game");
+  $("view-preview").classList.toggle("hide",h!=="preview");
+  $("view-sandbox").classList.toggle("hide",h!=="sandbox");
+  $("view-report").classList.toggle("hide",h!=="report");
+  $("navGame").className=h==="game"?"active":"";
+  $("navPreview").className=h==="preview"?"active":"";
+  $("navSandbox").className=h==="sandbox"?"active":"";
+  $("navReport").className=h==="report"?"active":"";
+  if(h==="game"||h==="preview")renderAll();
+  else if(h==="sandbox")renderSandbox();
+  else renderReport();
+  // 浏览器会按 hash 把板块顶到视口最上沿，标题正好被 sticky 顶栏吃掉一截；
+  // 临时关掉 smooth 平滑，把页面拉回顶端，让板块标题完整露出。
+  const de=document.documentElement, sb=de.style.scrollBehavior;
+  de.style.scrollBehavior="auto"; window.scrollTo(0,0); de.style.scrollBehavior=sb;
+}
+window.addEventListener("hashchange",route);
+// 关掉浏览器的滚动位置记忆：刷新后应停在页面顶部，而不是上次停在的板块中部
+if("scrollRestoration" in history) history.scrollRestoration="manual";
+window.addEventListener("load",()=>{
+  const de=document.documentElement,sb=de.style.scrollBehavior;
+  de.style.scrollBehavior="auto"; window.scrollTo(0,0); de.style.scrollBehavior=sb;
+});
+if(!DATA){document.body.innerHTML="<p class='pad'>数据未注入。</p>";}
+else{route();renderLevel();renderRealList();}
+</script>
+</body>
+</html>
