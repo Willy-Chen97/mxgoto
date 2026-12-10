@@ -1,94 +1,113 @@
 # MXgoto
 
-A rocket design game that fits in a single HTML file. Pick a propellant, bolt on engines, decide how many stages you can afford, then light it and find out whether the thing actually reaches orbit.
+一款单文件的火箭设计与发射游戏。选任务、拼构型、买冗余，然后点火，看它到底能不能入轨。
 
-Open `MXgoto.html` in Chrome or Edge. No build step, no server, no install.
+设计上的取舍只有一个方向：比冲计算遍地都是，看一眼数字就完了；真正难的是让人愿意算第二遍。所以重点不在"算得多准"，而在"发射会失败，失败要复盘，复盘完还得改"。
 
 ---
 
-## Why it exists
+## 运行环境
 
-Most rocket calculators answer one question: what is the specific impulse. That number is easy to look up and hard to feel. So the interesting part got moved into the loop instead — every launch rolls for failures, and every failure leaves a report you have to read before you can fix it.
+- 操作系统：Windows / macOS / Linux 均可，无需安装。
+- 浏览器：Chrome 90+、Edge 90+、Firefox 90+、Safari 15+。需要支持 CSS 变量、`<details>`、`localStorage`、`requestAnimationFrame`。
+- 依赖：**无**。没有 npm、没有构建步骤、没有后端服务，字体走 CDN，断网时自动回退到系统字体（思源宋体 → 宋体，思源黑体 → 黑体，JetBrains Mono → 等宽字体）。
+- 屏幕：≥ 360px 宽即可用；窄屏（≤ 760px）会切换为单列布局，顶栏拆成两行。
+- 数据持久化：飞行历史、成就、归档存在浏览器 `localStorage`（键 `rdb_meta_v3`），换浏览器或清缓存即清空。
 
-You end up learning the trade by losing. The hydrogen upper stage gives you the best exhaust velocity and then fails to lift off because hydrogen is bulky and the first stage can't push. The cheap solid booster saves money right up until the separation mechanism jams. Six redundant systems get you to orbit with a heavier, more expensive rocket than the guy next to you.
+## 启动方式
 
-## What's in it
+本地运行，双击即可：
 
-Four views along the top, all on one page.
+```
+直接用浏览器打开 MXgoto.html
+```
 
-**Design bench** — mission, real rocket presets, configuration, subsystems. Eight real vehicles (Falcon 9, Falcon Heavy, Starship, Saturn V, Long March 5, Long March 2F, Soyuz, Electron) load as starting points, complete with their paint scheme. Load one, then change whatever you want.
+在线运行（GitHub Pages，仓库 `Willy-Chen97/mxgoto`，分支 main / 根目录）：
 
-**Launch pad** — a live drawing of your rocket that redraws on every edit, five scoring dimensions with a radar plot, and the ignition button. The only primary button in the app.
+```
+https://willy-chen97.github.io/mxgoto/
+```
 
-**Comparison board** — vacuum specific impulse, chamber temperature and exhaust molar mass for all five propellants, plotted from the same dataset the simulation uses.
+不需要起本地服务器。如果你一定想要一个：
 
-**Post-flight report** — the flight timeline with incidents marked, the review, the list of accidents this particular design cannot survive, the cost breakdown, and your last eight flights.
+```
+python -m http.server 8000
+# 然后访问 http://localhost:8000/MXgoto.html
+```
 
-## How the numbers are made
+## 操作流程
 
-Propellant performance is computed, not copied. `scripts/compute_propellants.py` runs Cantera through a stepped equilibrium expansion: equilibrium composition and adiabatic flame temperature at 10 MPa, then forty isentropic steps down to a 5 kPa vacuum exit, re-solving equilibrium at each step. Sea level and vacuum share the same expansion path and are cut at different pressures.
+顶栏四个视图，同一个页面里切换，刷新后停在原视图。
 
-Peak vacuum Isp and the mixture ratio it occurs at:
+**1. 设计台**
 
-| Propellant | Isp (s) | O/F | Tc (K) | Exhaust M (g/mol) |
+- 任务指标：从下拉框选任务（近地轨道 9.4 km/s、月球转移 12.5 km/s、火星转移 13.1 km/s），右侧小字标出该任务的 Δv 需求、默认载荷与参考成本。
+- 火箭档案：下拉框载入八款真实火箭（猎鹰九号、猎鹰重型、星舰、土星五号、长征五号、长征二号F、联盟号、电子号），连涂装一起装好，之后改哪一项都行。
+- 构型设计：级数、每级推进剂组合、发动机型号与数量、箭体直径、有效载荷。右侧绿框实时算推重比、Δv 与干质量；推重比低于 1.15 会当场报警。
+- 分系统配置：结构冗余、GNC、热防护、回收、发射场保障等开关。每一项都吃质量和钱，也各自对应一种事故。
+
+**2. 发射台**
+
+全箭预览随参数重画，五维评分（总体设计、箭体结构、推进系统、GNC 与回收、保障分系统，各 20 分）实时刷新，雷达图给出短板。确认后点"点火发射"——全站唯一的主动作。
+
+**3. 对比沙盘**
+
+五种推进剂的真空比冲、燃烧室温度、排气摩尔质量三条曲线，以及 O/F 最优值。曲线来自仿真同一份数据，不是画的示意图。
+
+**4. 发射总结**
+
+飞行时间线（事故就地标红或标橙）、讲评、当前构型扛不住的事故清单、关键指标、五维评分（默认折叠）、改进方案、成本拆解（按每公斤载荷）、最近八次飞行记录。右上角 ⋯ 菜单里可以导出本次飞行简报、清空历史、查看数据说明。
+
+## 数据来源与模型
+
+推进剂性能是算出来的，不是抄的。`scripts/compute_propellants.py` 用 Cantera 做分步平衡膨胀：10 MPa 室压下求平衡组分与绝热火焰温度，然后 40 步等熵膨胀到 5 kPa 真空出口，每一步重新求解平衡。
+
+| 推进剂 | 峰值真空比冲 | 对应 O/F | 燃烧室温度 | 排气摩尔质量 |
 | --- | --- | --- | --- | --- |
-| LH2 / LOX | 470.4 | 4.75 | 3355 | 11.3 |
-| CH4 / LOX | 383.7 | 3.63 | 3673 | 22.1 |
-| RP-1 / LOX | 375.3 | 3.00 | 3800 | 23.9 |
+| 液氢 / 液氧 | 470.4 s | 4.75 | 3355 K | 11.3 g/mol |
+| 甲烷 / 液氧 | 383.7 s | 3.63 | 3673 K | 22.1 g/mol |
+| 煤油 / 液氧 | 375.3 s | 3.00 | 3800 K | 23.9 g/mol |
 
-Hydrogen wins because its exhaust weighs less than half of kerosene's, and exhaust velocity goes as the square root of temperature over molar mass. That is the whole trick, and it is the third curve on the comparison board.
+固体与偏二甲肼/四氧化二氮用公开文献值：这两类是含金属添加剂的非平衡体系，套平衡假设算出来的数反而比文献更离谱。
 
-Solids and hydrazine use published figures instead. Both are non-equilibrium systems with metal additives, and running them through the same equilibrium assumption gives worse answers than the literature does.
+飞行仿真是二维简化的一维模型，步长 0.5 s：前 160 s 用海平面大气，之后按真空；助推与芯一级并联同燃、燃尽即抛；勾选回收则预留一级 15% 推进剂。
 
-Flight simulation is one-dimensional and runs at 0.5 s steps: sea level atmosphere for the first 160 s, vacuum after that, boosters burning in parallel and dropping when they run dry, and 15% of the first stage propellant set aside if you ticked recovery.
+成本统一按每公斤载荷计（总成本 ÷ 载荷质量）：总价只说明火箭多大，单位成本才说明设计好不好。
 
-## Failures and redundancy
-
-Ten incidents, each with a probability and a countermeasure — either a subsystem you can buy or a configuration that already covers it.
-
-Ignition cutoff is survivable if the first stage has five or more engines, because the remaining ones still have enough thrust. Separation failure needs redundant bolts. Guidance drift needs a second IMU. Reentry burn-through needs thermal protection, which is dead weight on every flight that doesn't come back.
-
-Each subsystem costs mass and money. Mass eats payload. A fully redundant rocket typically loses one or two tonnes of payload against the same design stripped bare, and that is the price of the accidents you don't have.
-
-If the countermeasure is present, the incident is logged as handled and the flight continues. If it isn't, the flight ends there — the timeline stops at that second and nothing after it happens.
-
-## Scoring and cost
-
-Five dimensions, twenty points each: overall design (delta-v margin, thrust-to-weight, payload fraction, economics), structures (mass fraction, fineness ratio, stage count), propulsion (Isp, thrust density, propellant pairing), guidance and recovery, and subsystem coverage. Total converts to S through D.
-
-Cost is quoted per kilogram of payload, not per launch. Total vehicle cost divided by payload mass. Launch price tells you how big the rocket is; cost per kilogram tells you whether the design is any good. Propellant prices are stored per tonne and converted to per kilogram on screen for the same reason.
-
-## Files
+## 文件结构
 
 ```
-MXgoto.html                   the whole app, CSS and JS inline, data already baked in
-data/propellants.json         Cantera output, including the assumptions list
-data/validation_plot.png      Isp / temperature / molar mass sanity plots
-data/compute_log.txt          what the solver did, in order
-scripts/compute_propellants.py
-README.md
-AI使用说明.md                  how AI was used in this project (Chinese)
-演示视频脚本.md                90 second demo script (Chinese)
+MXgoto.html                     全部内容，HTML + CSS + JS + 数据内联，一个文件
+data/propellants.json           Cantera 输出，含假设清单（meta.caveats）
+data/validation_plot.png        比冲 / 温度 / 摩尔质量三联验证图
+data/compute_log.txt            求解过程日志
+scripts/compute_propellants.py  数据生成脚本（改完把 JSON 贴回 HTML 的 /*__DATA__*/ 占位）
+README.md                       本文件
+作品说明.md / 作品说明.pdf        提交用作品说明
+AI使用说明.md                    AI 使用方式与核查记录
+演示视频脚本.md                  90 秒演示分镜与旁白
 ```
 
-To regenerate the data: `python scripts/compute_propellants.py`, then paste the JSON into the `/*__DATA__*/` placeholder in the HTML. The current build already has it inlined, so day-to-day edits don't need this.
+重算数据：`python scripts/compute_propellants.py`，输出 JSON 后填进 HTML 的占位符。当前构建已内联，日常改界面不需要重跑。
 
-## Known limits
+运行脚本需要 Python 3.10+ 与 `cantera`、`matplotlib`、`numpy`；只玩页面则什么都不用装。
 
-Worth reading before you judge the numbers.
+## 已知限制
 
-**It's one HTML file, not a React app.** A judge double-clicks and it runs. That constraint won, and the file is now around 1700 lines; the next feature should probably be the one that forces a split.
+**不是六自由度弹道。** 没有攻角、没有气动加热、没有闭环制导。它回答的是"这个设计在能量和工程常识上成不成立"，不是"这枚火箭真的飞不飞"。
 
-**It isn't a six-degree-of-freedom trajectory.** There is no angle of attack, no aerodynamic heating, no closed-loop guidance. It answers "does this design have the energy and the engineering sense to work", not "would this thing fly".
+**事故是时间窗内的掷骰，不是故障树。** 概率取自公开事故统计的量级，用来给决策施压，不能拿去做可靠性分析。
 
-**Incidents are dice rolls inside time windows, not a fault tree.** Probabilities are order-of-magnitude figures from public accident statistics. They exist to create pressure on your decisions and are useless for reliability analysis.
+**发动机推力与价格是公开近似值。** 真实报价属于商业机密，公开数字互相打架，这里取一致的量级。
 
-**Engine thrust and price figures are public approximations.** Real prices are commercial secrets and the public numbers contradict each other.
+**土星五号真实推重比 1.18。** 所以干净起飞的门槛定在 1.15 而不是常见的 1.2——不是标准松，是历史不肯站到线上面。
 
-**Saturn V's actual thrust-to-weight is 1.18.** That's why the minimum for a clean liftoff is set at 1.15 instead of the usual 1.2. It isn't a relaxed standard, it's history refusing to sit below the line.
+**所有简化都写在应用内。** "数据说明"弹层直接读 `meta.caveats`，不埋在代码注释里。
 
-**The data note in the app lists every simplification.** It comes from `meta.caveats` in the JSON and is readable in the UI, not buried in code.
+## 数据来源
 
-## Sources
+平衡化学用 Cantera 的 `gri30` 物种集，正十二烷的热力学取自 Reitz 机理。发动机参数、整箭质量与运力来自公开资料：SpaceX、NASA 官网，国家航天局长征五号 / 长征二号F 页面，土星五号公开飞行手册。富燃侧峰值比冲的结论与 NASA CEA 算例一致。
 
-`gri30` species set from Cantera for the equilibrium chemistry, with n-dodecane thermodynamics taken from the Reitz mechanism. Engine figures, vehicle masses and payload capacities from public sources: SpaceX, NASA, CNSA pages for Long March 5 and Long March 2F, the public Saturn V flight manual. The peak-Isp-on-the-rich-side result matches NASA CEA worked examples.
+## 关于开发方式
+
+界面与逻辑由对话式 AI 辅助生成，全部代码经人工审阅与浏览器回归；数值由本机 Cantera 计算，不接受模型直接给出的数字。具体分工、提示词与出错记录见 `AI使用说明.md`。
